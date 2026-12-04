@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.idea/
+.vscode/
+wms.db
+wms.db-wal
+wms.db-shm
+.env

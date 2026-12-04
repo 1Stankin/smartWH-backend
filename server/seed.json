@@ -1,0 +1,243 @@
+{
+  "cells": [
+    {
+      "address": "A-1-1",
+      "zone": "A",
+      "row": 1,
+      "col": 1
+    },
+    {
+      "address": "A-1-2",
+      "zone": "A",
+      "row": 1,
+      "col": 2
+    },
+    {
+      "address": "A-1-3",
+      "zone": "A",
+      "row": 1,
+      "col": 3
+    },
+    {
+      "address": "A-1-4",
+      "zone": "A",
+      "row": 1,
+      "col": 4
+    },
+    {
+      "address": "A-1-5",
+      "zone": "A",
+      "row": 1,
+      "col": 5
+    },
+    {
+      "address": "A-2-1",
+      "zone": "A",
+      "row": 2,
+      "col": 1
+    },
+    {
+      "address": "A-2-2",
+      "zone": "A",
+      "row": 2,
+      "col": 2
+    },
+    {
+      "address": "A-2-3",
+      "zone": "A",
+      "row": 2,
+      "col": 3
+    },
+    {
+      "address": "A-2-4",
+      "zone": "A",
+      "row": 2,
+      "col": 4
+    },
+    {
+      "address": "A-2-5",
+      "zone": "A",
+      "row": 2,
+      "col": 5
+    },
+    {
+      "address": "A-3-1",
+      "zone": "A",
+      "row": 3,
+      "col": 1
+    },
+    {
+      "address": "A-3-2",
+      "zone": "A",
+      "row": 3,
+      "col": 2
+    },
+    {
+      "address": "A-3-3",
+      "zone": "A",
+      "row": 3,
+      "col": 3
+    },
+    {
+      "address": "A-3-4",
+      "zone": "A",
+      "row": 3,
+      "col": 4
+    },
+    {
+      "address": "A-3-5",
+      "zone": "A",
+      "row": 3,
+      "col": 5
+    },
+    {
+      "address": "B-1-1",
+      "zone": "B",
+      "row": 1,
+      "col": 1
+    },
+    {
+      "address": "B-1-2",
+      "zone": "B",
+      "row": 1,
+      "col": 2
+    },
+    {
+      "address": "B-1-3",
+      "zone": "B",
+      "row": 1,
+      "col": 3
+    },
+    {
+      "address": "B-1-4",
+      "zone": "B",
+      "row": 1,
+      "col": 4
+    },
+    {
+      "address": "B-1-5",
+      "zone": "B",
+      "row": 1,
+      "col": 5
+    },
+    {
+      "address": "B-2-1",
+      "zone": "B",
+      "row": 2,
+      "col": 1
+    },
+    {
+      "address": "B-2-2",
+      "zone": "B",
+      "row": 2,
+      "col": 2
+    },
+    {
+      "address": "B-2-3",
+      "zone": "B",
+      "row": 2,
+      "col": 3
+    },
+    {
+      "address": "B-2-4",
+      "zone": "B",
+      "row": 2,
+      "col": 4
+    },
+    {
+      "address": "B-2-5",
+      "zone": "B",
+      "row": 2,
+      "col": 5
+    }
+  ],
+  "products": [
+    {
+      "sku": "SKU-001",
+      "name": "Гвоздь 3 мм",
+      "barcode": "4600000000015"
+    },
+    {
+      "sku": "SKU-002",
+      "name": "Шуруп 4x40",
+      "barcode": "4600000000022"
+    },
+    {
+      "sku": "SKU-003",
+      "name": "Дюбель 6x40",
+      "barcode": "4600000000039"
+    },
+    {
+      "sku": "SKU-004",
+      "name": "Саморез 3.5x25",
+      "barcode": "4600000000046"
+    },
+    {
+      "sku": "SKU-005",
+      "name": "Анкер 10x100",
+      "barcode": "4600000000053"
+    },
+    {
+      "sku": "SKU-006",
+      "name": "Гайка М8",
+      "barcode": "4600000000060"
+    },
+    {
+      "sku": "SKU-007",
+      "name": "Шайба М8",
+      "barcode": "4600000000077"
+    },
+    {
+      "sku": "SKU-008",
+      "name": "Болт М10x60",
+      "barcode": "4600000000084"
+    },
+    {
+      "sku": "SKU-009",
+      "name": "Изолента ПВХ",
+      "barcode": "4600000000091"
+    },
+    {
+      "sku": "SKU-010",
+      "name": "Стяжка 200 мм",
+      "barcode": "4600000000107"
+    },
+    {
+      "sku": "SKU-011",
+      "name": "Уголок 40x40",
+      "barcode": "4600000000114"
+    },
+    {
+      "sku": "SKU-012",
+      "name": "Петля 80 мм",
+      "barcode": "4600000000121"
+    }
+  ],
+  "stock": [
+    {
+      "address": "B-1-1",
+      "sku": "SKU-002",
+      "qty": 20
+    },
+    {
+      "address": "B-1-2",
+      "sku": "SKU-009",
+      "qty": 15
+    },
+    {
+      "address": "B-1-5",
+      "sku": "SKU-004",
+      "qty": 25
+    },
+    {
+      "address": "B-2-1",
+      "sku": "SKU-006",
+      "qty": 40
+    },
+    {
+      "address": "B-2-3",
+      "sku": "SKU-011",
+      "qty": 8
+    }
+  ]
+}

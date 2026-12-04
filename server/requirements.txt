@@ -1,0 +1,5 @@
+fastapi==0.165.1
+uvicorn==0.55.0
+requests==2.34.2
+python-barcode==0.16.1
+qrcode==8.2
