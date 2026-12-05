@@ -103,9 +103,7 @@ def reset() -> None:
         con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         con.execute("BEGIN IMMEDIATE")
         try:
-            _insert_seed(con)
-            _set_reset_token(con)
-            bump_version(con)
+            _fill(con)
             con.commit()
         except Exception:
             con.rollback()
@@ -129,9 +127,7 @@ def reset_data() -> None:
         con.execute("DELETE FROM products")
         con.execute("DELETE FROM cells")
         con.execute("DELETE FROM sqlite_sequence WHERE name IN ('tasks', 'log')")
-        _insert_seed(con)
-        _set_reset_token(con)
-        bump_version(con)
+        _fill(con)
         con.commit()
     except Exception:
         con.rollback()
@@ -156,6 +152,13 @@ def ensure() -> None:
 
     if version != SCHEMA_VERSION:
         reset()
+
+
+def _fill(con: sqlite3.Connection) -> None:
+    """Залить seed и обновить метки внутри уже открытой транзакции."""
+    _insert_seed(con)
+    _set_reset_token(con)
+    bump_version(con)
 
 
 def _set_reset_token(con: sqlite3.Connection) -> None:

@@ -74,8 +74,6 @@ def confirm(task_id: int, code: str | None = None, address: str | None = None,
     return requests.post(f"{BASE}/tasks/{task_id}/confirm", json=payload, timeout=5)
 
 
-
-
 def scan(task_id: int, code: str | None = None, address: str | None = None):
     payload: dict = {}
     if code is not None:

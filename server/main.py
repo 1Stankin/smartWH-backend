@@ -21,9 +21,11 @@ from pydantic import BaseModel, ConfigDict, Field
 import db
 from addresses import normalize
 
+VERSION = "1.0.0"
+
 app = FastAPI(
     title="WMS HIH 2026",
-    version="1.0.0",
+    version=VERSION,
     description="Прототип WMS с адресным хранением: задания, остатки, журнал.",
 )
 
@@ -119,29 +121,46 @@ def cell_row(con, address: str):
     return row
 
 
-def products_in_cell(con, cid: int) -> list[dict]:
-    rows = con.execute(
-        """SELECT p.sku, p.name, p.barcode, p.unit, p.category, s.qty, s.lot
-           FROM stock s
-           JOIN products p ON p.id = s.product_id
-           WHERE s.cell_id = ? AND s.qty > 0
-           ORDER BY p.name""",
-        (cid,),
-    ).fetchall()
-    return [dict(r) for r in rows]
+def already_done(task_id: int) -> dict:
+    return {
+        "ok": False,
+        "code": "already_done",
+        "message": "Задание уже выполнено",
+        "task": task_id,
+    }
 
 
-def cell_payload(con, address: str) -> dict:
-    cell = cell_row(con, address)
-    items = products_in_cell(con, cell["id"])
+def task_row(con, task_id: int):
+    row = con.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    if row is None:
+        raise ApiError(404, "task_not_found", "Задание не найдено")
+    return row
+
+
+def product_row(con, product_id: int):
+    row = con.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
+    if row is None:
+        raise ApiError(404, "product_not_found", "Товар задания не найден")
+    return row
+
+
+def stock_item(row) -> dict:
+    return {
+        "sku": row["sku"],
+        "name": row["name"],
+        "barcode": row["barcode"],
+        "unit": row["unit"],
+        "category": row["category"],
+        "qty": row["qty"],
+        "lot": row["lot"],
+    }
+
+
+def cell_view(cell, items: list[dict], reserved: int, with_rows: bool = True) -> dict:
+    """Единый формат ячейки для /state, /cells и ответа на подтверждение."""
     total = sum(item["qty"] for item in items)
     capacity = cell["capacity"] or 0
-    reserved = con.execute(
-        """SELECT COALESCE(SUM(qty), 0) AS total FROM tasks
-           WHERE status = 'new' AND to_address = ? AND type IN ('place', 'move')""",
-        (cell["address"],),
-    ).fetchone()["total"]
-    return {
+    view = {
         "address": cell["address"],
         "zone": cell["zone"],
         "aisle": cell["aisle"],
@@ -153,12 +172,60 @@ def cell_payload(con, address: str) -> dict:
         "reserved": reserved,
         "free": max(capacity - total - reserved, 0) if capacity else None,
         "fill_percent": round(total / capacity * 100) if capacity else 0,
-        "rows": items,
     }
+    if with_rows:
+        view["rows"] = items
+    else:
+        view["skus"] = len(items)
+    return view
+
+
+def products_in_cell(con, cell_id: int) -> list[dict]:
+    rows = con.execute(
+        """SELECT p.sku, p.name, p.barcode, p.unit, p.category, s.qty, s.lot
+           FROM stock s
+           JOIN products p ON p.id = s.product_id
+           WHERE s.cell_id = ? AND s.qty > 0
+           ORDER BY p.name""",
+        (cell_id,),
+    ).fetchall()
+    return [stock_item(row) for row in rows]
+
+
+def reserved_qty(con, address: str) -> int:
+    """Сколько единиц ещё приедет в ячейку по открытым заданиям."""
+    return con.execute(
+        """SELECT COALESCE(SUM(qty), 0) AS total FROM tasks
+           WHERE status = 'new' AND to_address = ? AND type IN ('place', 'move')""",
+        (address,),
+    ).fetchone()["total"]
+
+
+def reserved_by_address(con) -> dict[str, int]:
+    rows = con.execute(
+        """SELECT to_address, SUM(qty) AS total FROM tasks
+           WHERE status = 'new' AND to_address IS NOT NULL
+             AND type IN ('place', 'move')
+           GROUP BY to_address"""
+    ).fetchall()
+    return {row["to_address"]: row["total"] for row in rows}
+
+
+def used_qty(con, cell_id: int) -> int:
+    return con.execute(
+        "SELECT COALESCE(SUM(qty), 0) AS total FROM stock WHERE cell_id = ?",
+        (cell_id,),
+    ).fetchone()["total"]
+
+
+def cell_payload(con, address: str) -> dict:
+    cell = cell_row(con, address)
+    items = products_in_cell(con, cell["id"])
+    return cell_view(cell, items, reserved_qty(con, cell["address"]))
 
 
 def all_cell_payloads(con, with_rows: bool = True) -> list[dict]:
-    """Один запрос вместо N+1: ячейки и их содержимое собираются разом.
+    """Все ячейки тремя запросами вместо запроса на каждую.
 
     with_rows=False — облегчённый ответ для карты: только занятость,
     без списка товаров внутри каждой ячейки.
@@ -178,53 +245,18 @@ def all_cell_payloads(con, with_rows: bool = True) -> list[dict]:
 
     by_cell: dict[int, list[dict]] = {}
     for row in rows:
-        by_cell.setdefault(row["cell_id"], []).append(
-            {
-                "sku": row["sku"],
-                "name": row["name"],
-                "barcode": row["barcode"],
-                "unit": row["unit"],
-                "category": row["category"],
-                "qty": row["qty"],
-                "lot": row["lot"],
-            }
+        by_cell.setdefault(row["cell_id"], []).append(stock_item(row))
+
+    reserved = reserved_by_address(con)
+    return [
+        cell_view(
+            cell,
+            by_cell.get(cell["id"], []),
+            reserved.get(cell["address"], 0),
+            with_rows,
         )
-
-    reserved_by_address = {
-        row["to_address"]: row["total"]
-        for row in con.execute(
-            """SELECT to_address, SUM(qty) AS total FROM tasks
-               WHERE status = 'new' AND to_address IS NOT NULL
-                 AND type IN ('place', 'move')
-               GROUP BY to_address"""
-        ).fetchall()
-    }
-
-    payloads = []
-    for cell in cells:
-        items = by_cell.get(cell["id"], [])
-        total = sum(item["qty"] for item in items)
-        capacity = cell["capacity"] or 0
-        reserved = reserved_by_address.get(cell["address"], 0)
-        payload = {
-            "address": cell["address"],
-            "zone": cell["zone"],
-            "aisle": cell["aisle"],
-            "row": cell["row"],
-            "col": cell["col"],
-            "capacity": capacity,
-            "kind": cell["kind"],
-            "total": total,
-            "reserved": reserved,
-            "free": max(capacity - total - reserved, 0) if capacity else None,
-            "fill_percent": round(total / capacity * 100) if capacity else 0,
-        }
-        if with_rows:
-            payload["rows"] = items
-        else:
-            payload["skus"] = len(items)
-        payloads.append(payload)
-    return payloads
+        for cell in cells
+    ]
 
 
 def add_stock(con, address: str, product_id: int, delta: int) -> None:
@@ -243,12 +275,7 @@ def add_stock(con, address: str, product_id: int, delta: int) -> None:
 
     capacity = cell["capacity"] or 0
     if delta > 0 and capacity:
-        others = con.execute(
-            "SELECT COALESCE(SUM(qty), 0) AS total FROM stock "
-            "WHERE cell_id = ? AND product_id <> ?",
-            (cell["id"], product_id),
-        ).fetchone()["total"]
-        free = capacity - others - available
+        free = capacity - used_qty(con, cell["id"])
         if delta > free:
             raise ApiError(
                 409,
@@ -280,16 +307,8 @@ def check_capacity(con, address: str, qty: int) -> None:
     if not capacity:
         return
 
-    used = con.execute(
-        "SELECT COALESCE(SUM(qty), 0) AS total FROM stock WHERE cell_id = ?",
-        (cell["id"],),
-    ).fetchone()["total"]
-    pending = con.execute(
-        """SELECT COALESCE(SUM(qty), 0) AS total FROM tasks
-           WHERE status = 'new' AND to_address = ? AND type IN ('place', 'move')""",
-        (cell["address"],),
-    ).fetchone()["total"]
-
+    used = used_qty(con, cell["id"])
+    pending = reserved_qty(con, cell["address"])
     free = capacity - used - pending
     if qty > free:
         raise ApiError(
@@ -300,13 +319,46 @@ def check_capacity(con, address: str, qty: int) -> None:
         )
 
 
+def check_scanned_address(scanned: str | None, expected: list[str]) -> str | None:
+    """Отсканированная ячейка должна быть одной из адресов задания."""
+    if not scanned:
+        return None
+    address = normalize(scanned)
+    if address not in expected:
+        raise ApiError(
+            409,
+            "wrong_address",
+            f"Это другая ячейка: {address}. Ожидалась {', '.join(expected)}",
+        )
+    return address
+
+
+def check_scanned_code(con, raw_code: str | None, product) -> str | None:
+    """Проверка штрихкода товара. Возвращает код в нормальном виде."""
+    if not raw_code:
+        return None
+    code = raw_code.strip()
+    scanned = con.execute(
+        "SELECT * FROM products WHERE barcode = ?", (code,)
+    ).fetchone()
+    if scanned is None:
+        raise ApiError(409, "unknown_code", f"Неизвестный код: {raw_code}")
+    if scanned["id"] != product["id"]:
+        raise ApiError(409, "wrong_product", f"Это другой товар: {scanned['name']}")
+    return code
+
+
+def task_dict(row) -> dict:
+    data = dict(row)
+    data["type_label"] = TYPE_LABELS[data["type"]]
+    return data
+
+
 def task_payload(con, task_id: int) -> dict:
     row = con.execute(TASK_SELECT + " WHERE t.id = ?", (task_id,)).fetchone()
     if row is None:
         raise ApiError(404, "task_not_found", "Задание не найдено")
-    data = dict(row)
-    data["type_label"] = TYPE_LABELS[data["type"]]
-    return data
+    return task_dict(row)
 
 
 # ---------------------------------------------------------------- служебное
@@ -314,7 +366,7 @@ def task_payload(con, task_id: int) -> dict:
 
 @app.get("/")
 def root():
-    return {"service": "wms", "version": "1.0.0", "docs": "/docs", "state": "/state"}
+    return {"service": "wms", "version": VERSION, "docs": "/docs", "state": "/state"}
 
 
 @app.get("/health")
@@ -595,12 +647,7 @@ def list_tasks(
         query += " ORDER BY t.id DESC"
 
         rows = con.execute(query, tuple(params)).fetchall()
-        tasks = []
-        for row in rows:
-            data = dict(row)
-            data["type_label"] = TYPE_LABELS[data["type"]]
-            tasks.append(data)
-        return {"tasks": tasks}
+        return {"tasks": [task_dict(row) for row in rows]}
     finally:
         con.close()
 
@@ -621,16 +668,9 @@ def scan_task(task_id: int, body: ScanIn | None = None):
 
     con = db.connect()
     try:
-        task = con.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
-        if task is None:
-            raise ApiError(404, "task_not_found", "Задание не найдено")
+        task = task_row(con, task_id)
         if task["status"] == "done":
-            return {
-                "ok": False,
-                "code": "already_done",
-                "message": "Задание уже выполнено",
-                "task": task_id,
-            }
+            return already_done(task_id)
         if task["status"] == "cancelled":
             raise ApiError(409, "task_cancelled", "Задание отменено")
 
@@ -638,33 +678,9 @@ def scan_task(task_id: int, body: ScanIn | None = None):
             raise ApiError(400, "scan_empty", "Нужен код товара или адрес ячейки")
 
         expected = [a for a in (task["from_address"], task["to_address"]) if a]
-
-        product = con.execute(
-            "SELECT * FROM products WHERE id = ?", (task["product_id"],)
-        ).fetchone()
-
-        scanned_address = None
-        if body.scanned_address:
-            scanned_address = normalize(body.scanned_address)
-            if scanned_address not in expected:
-                raise ApiError(
-                    409,
-                    "wrong_address",
-                    f"Это другая ячейка: {scanned_address}. Ожидалась {', '.join(expected)}",
-                )
-
-        if body.scanned_code:
-            scanned = con.execute(
-                "SELECT * FROM products WHERE barcode = ?", (body.scanned_code.strip(),)
-            ).fetchone()
-            if scanned is None:
-                raise ApiError(
-                    409, "unknown_code", f"Неизвестный код: {body.scanned_code}"
-                )
-            if scanned["id"] != product["id"]:
-                raise ApiError(
-                    409, "wrong_product", f"Это другой товар: {scanned['name']}"
-                )
+        product = product_row(con, task["product_id"])
+        scanned_address = check_scanned_address(body.scanned_address, expected)
+        check_scanned_code(con, body.scanned_code, product)
 
         return {
             "ok": True,
@@ -689,9 +705,7 @@ def cancel_task(task_id: int):
     con = db.connect()
     con.execute("BEGIN IMMEDIATE")
     try:
-        task = con.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
-        if task is None:
-            raise ApiError(404, "task_not_found", "Задание не найдено")
+        task = task_row(con, task_id)
         if task["status"] == "done":
             raise ApiError(409, "already_done", "Задание уже выполнено")
         if task["status"] == "cancelled":
@@ -743,9 +757,6 @@ def delete_task(task_id: int):
             "already": False,
             "note": "Остатки не изменились, журнал сохранён",
         }
-    except ApiError:
-        con.rollback()
-        raise
     finally:
         con.close()
 
@@ -756,49 +767,24 @@ def confirm_task(task_id: int, body: ConfirmIn | None = None):
     con = db.connect()
     con.execute("BEGIN IMMEDIATE")
     try:
-        task = con.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
-        if task is None:
-            raise ApiError(404, "task_not_found", "Задание не найдено")
+        task = task_row(con, task_id)
 
         # идемпотентность: повтор не меняет остатки
         if task["status"] == "done":
             con.rollback()
-            return {
-                "ok": False,
-                "code": "already_done",
-                "message": "Задание уже выполнено",
-                "task": task_id,
-            }
+            return already_done(task_id)
         if task["status"] == "cancelled":
             raise ApiError(409, "task_cancelled", "Задание отменено")
 
-        product = con.execute(
-            "SELECT * FROM products WHERE id = ?", (task["product_id"],)
-        ).fetchone()
+        product = product_row(con, task["product_id"])
 
         # подтверждение адреса: QR ячейки или ручной ввод
         expected = [a for a in (task["from_address"], task["to_address"]) if a]
-        scanned_address = normalize(body.scanned_address) if body.scanned_address else None
-        if scanned_address and scanned_address not in expected:
-            raise ApiError(
-                409,
-                "wrong_address",
-                f"Это другая ячейка: {scanned_address}. Ожидалась {', '.join(expected)}",
-            )
+        scanned_address = check_scanned_address(body.scanned_address, expected)
 
         # сверка кода: обязательна для отбора, проверяется всегда, если передана
-        scanned_code = body.scanned_code.strip() if body.scanned_code else None
-        if scanned_code:
-            scanned = con.execute(
-                "SELECT * FROM products WHERE barcode = ?", (scanned_code,)
-            ).fetchone()
-            if scanned is None:
-                raise ApiError(409, "unknown_code", f"Неизвестный код: {scanned_code}")
-            if scanned["id"] != product["id"]:
-                raise ApiError(
-                    409, "wrong_product", f"Это другой товар: {scanned['name']}"
-                )
-        elif task["type"] == "pick":
+        scanned_code = check_scanned_code(con, body.scanned_code, product)
+        if not scanned_code and task["type"] == "pick":
             raise ApiError(400, "code_required", "Нужен отсканированный код товара")
 
         qty = body.actual_qty if body.actual_qty is not None else task["qty"]
