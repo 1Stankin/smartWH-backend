@@ -1,0 +1,10 @@
+{
+  "dataset_name": "WMS Hackathon Dataset — Hack iN Home 2026",
+  "generated_on": "2026-12-04",
+  "products": 100,
+  "locations": 40,
+  "zones": 2,
+  "initial_inventory_rows": 60,
+  "barcode_type": "EAN-13",
+  "barcode_note": "Synthetic internal test codes; checksum-valid; not verified commercial GS1 GTINs."
+}

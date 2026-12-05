@@ -1,4 +1,4 @@
-"""Разбор голосовой фразы в адрес ячейки."""
+"""Разбор голосовой фразы: адрес ячейки или название товара."""
 from __future__ import annotations
 
 import re
@@ -19,8 +19,9 @@ NUMERALS = {
 STOP_WORDS = {
     "остатки", "остаток", "в", "во", "ячейке", "ячейка", "ячейки",
     "ячейку", "ячейкой", "ячеек", "ящик", "ящике", "бокс", "боксе",
-    "что", "сколько", "покажи", "кажи", "какие", "товары", "товар",
-    "товаров", "лежит", "сейчас", "на", "и", "скажи", "единиц", "штук",
+    "что", "сколько", "покажи", "какие", "товары", "товар", "товаров",
+    "лежит", "сейчас", "на", "и", "скажи", "единиц", "штук",
+    "где", "находится", "найди", "ищи", "искать", "есть", "ли",
 }
 
 TOKEN_RE = re.compile(r"[а-яa-z0-9]+")
@@ -42,15 +43,19 @@ def _split_attached(letter: str, digits: str) -> str | None:
     return f"{letter.upper()}-{int(row)}-{int(col)}"
 
 
-def parse_address(raw: str) -> str | None:
-    """'остатки в ячейке а 1 1' -> 'А-1-1'. Возвращает None, если адреса нет."""
+def _tokens(raw: str) -> list[str]:
     text = raw.lower().replace("ё", "е").translate(LATIN)
-
-    tokens: list[str] = []
+    words = []
     for word in TOKEN_RE.findall(text):
         if word in STOP_WORDS:
             continue
-        tokens.append(NUMERALS.get(word, word))
+        words.append(NUMERALS.get(word, word))
+    return words
+
+
+def parse_address(raw: str) -> str | None:
+    """'остатки в ячейке а 1 1' -> 'А-1-1'. None, если адреса нет."""
+    tokens = _tokens(raw)
 
     for index, token in enumerate(tokens):
         attached = ATTACHED_RE.match(token)
@@ -75,3 +80,8 @@ def parse_address(raw: str) -> str | None:
             return f"{token.upper()}-{int(numbers[0])}-{int(numbers[1])}"
 
     return None
+
+
+def search_query(raw: str) -> str:
+    """'где лежит вода питьевая' -> 'вода питьевая'."""
+    return " ".join(_tokens(raw)).strip()

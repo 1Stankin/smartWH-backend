@@ -1,0 +1,1 @@
+﻿operation_id,task_id,operation_type,product_id,sku,source_location_id,target_location_id,planned_quantity,actual_quantity,operator_id,confirmed_at,idempotency_key,result

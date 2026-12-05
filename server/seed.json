@@ -1,243 +1,1489 @@
 {
+  "source": "wms_hackathon_dataset",
   "cells": [
     {
       "address": "A-1-1",
       "zone": "A",
+      "aisle": 1,
       "row": 1,
-      "col": 1
+      "col": 1,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
       "address": "A-1-2",
       "zone": "A",
+      "aisle": 1,
       "row": 1,
-      "col": 2
+      "col": 2,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
       "address": "A-1-3",
       "zone": "A",
+      "aisle": 1,
       "row": 1,
-      "col": 3
+      "col": 3,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
       "address": "A-1-4",
       "zone": "A",
+      "aisle": 1,
       "row": 1,
-      "col": 4
+      "col": 4,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
       "address": "A-1-5",
       "zone": "A",
+      "aisle": 1,
       "row": 1,
-      "col": 5
+      "col": 5,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
-      "address": "A-2-1",
+      "address": "A-1-6",
       "zone": "A",
-      "row": 2,
-      "col": 1
+      "aisle": 1,
+      "row": 1,
+      "col": 6,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
-      "address": "A-2-2",
+      "address": "A-1-7",
       "zone": "A",
-      "row": 2,
-      "col": 2
+      "aisle": 1,
+      "row": 1,
+      "col": 7,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
-      "address": "A-2-3",
+      "address": "A-1-8",
       "zone": "A",
-      "row": 2,
-      "col": 3
+      "aisle": 1,
+      "row": 1,
+      "col": 8,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
-      "address": "A-2-4",
+      "address": "A-1-9",
       "zone": "A",
-      "row": 2,
-      "col": 4
+      "aisle": 1,
+      "row": 1,
+      "col": 9,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
-      "address": "A-2-5",
+      "address": "A-1-10",
       "zone": "A",
-      "row": 2,
-      "col": 5
+      "aisle": 1,
+      "row": 1,
+      "col": 10,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
-      "address": "A-3-1",
+      "address": "A-1-11",
       "zone": "A",
-      "row": 3,
-      "col": 1
+      "aisle": 1,
+      "row": 1,
+      "col": 11,
+      "capacity": 100,
+      "kind": "STORAGE"
     },
     {
-      "address": "A-3-2",
+      "address": "A-1-12",
       "zone": "A",
-      "row": 3,
-      "col": 2
+      "aisle": 1,
+      "row": 1,
+      "col": 12,
+      "capacity": 100,
+      "kind": "STORAGE"
     },
     {
-      "address": "A-3-3",
+      "address": "A-1-13",
       "zone": "A",
-      "row": 3,
-      "col": 3
+      "aisle": 1,
+      "row": 1,
+      "col": 13,
+      "capacity": 100,
+      "kind": "STORAGE"
     },
     {
-      "address": "A-3-4",
+      "address": "A-1-14",
       "zone": "A",
-      "row": 3,
-      "col": 4
+      "aisle": 1,
+      "row": 1,
+      "col": 14,
+      "capacity": 100,
+      "kind": "STORAGE"
     },
     {
-      "address": "A-3-5",
+      "address": "A-1-15",
       "zone": "A",
-      "row": 3,
-      "col": 5
+      "aisle": 1,
+      "row": 1,
+      "col": 15,
+      "capacity": 100,
+      "kind": "STORAGE"
+    },
+    {
+      "address": "A-1-16",
+      "zone": "A",
+      "aisle": 1,
+      "row": 1,
+      "col": 16,
+      "capacity": 100,
+      "kind": "STORAGE"
+    },
+    {
+      "address": "A-1-17",
+      "zone": "A",
+      "aisle": 1,
+      "row": 1,
+      "col": 17,
+      "capacity": 100,
+      "kind": "STORAGE"
+    },
+    {
+      "address": "A-1-18",
+      "zone": "A",
+      "aisle": 1,
+      "row": 1,
+      "col": 18,
+      "capacity": 100,
+      "kind": "STORAGE"
+    },
+    {
+      "address": "A-1-19",
+      "zone": "A",
+      "aisle": 1,
+      "row": 1,
+      "col": 19,
+      "capacity": 100,
+      "kind": "STORAGE"
+    },
+    {
+      "address": "A-1-20",
+      "zone": "A",
+      "aisle": 1,
+      "row": 1,
+      "col": 20,
+      "capacity": 100,
+      "kind": "STORAGE"
     },
     {
       "address": "B-1-1",
       "zone": "B",
+      "aisle": 1,
       "row": 1,
-      "col": 1
+      "col": 1,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
       "address": "B-1-2",
       "zone": "B",
+      "aisle": 1,
       "row": 1,
-      "col": 2
+      "col": 2,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
       "address": "B-1-3",
       "zone": "B",
+      "aisle": 1,
       "row": 1,
-      "col": 3
+      "col": 3,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
       "address": "B-1-4",
       "zone": "B",
+      "aisle": 1,
       "row": 1,
-      "col": 4
+      "col": 4,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
       "address": "B-1-5",
       "zone": "B",
+      "aisle": 1,
       "row": 1,
-      "col": 5
+      "col": 5,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
-      "address": "B-2-1",
+      "address": "B-1-6",
       "zone": "B",
-      "row": 2,
-      "col": 1
+      "aisle": 1,
+      "row": 1,
+      "col": 6,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
-      "address": "B-2-2",
+      "address": "B-1-7",
       "zone": "B",
-      "row": 2,
-      "col": 2
+      "aisle": 1,
+      "row": 1,
+      "col": 7,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
-      "address": "B-2-3",
+      "address": "B-1-8",
       "zone": "B",
-      "row": 2,
-      "col": 3
+      "aisle": 1,
+      "row": 1,
+      "col": 8,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
-      "address": "B-2-4",
+      "address": "B-1-9",
       "zone": "B",
-      "row": 2,
-      "col": 4
+      "aisle": 1,
+      "row": 1,
+      "col": 9,
+      "capacity": 100,
+      "kind": "PICK_FACE"
     },
     {
-      "address": "B-2-5",
+      "address": "B-1-10",
       "zone": "B",
-      "row": 2,
-      "col": 5
+      "aisle": 1,
+      "row": 1,
+      "col": 10,
+      "capacity": 100,
+      "kind": "PICK_FACE"
+    },
+    {
+      "address": "B-1-11",
+      "zone": "B",
+      "aisle": 1,
+      "row": 1,
+      "col": 11,
+      "capacity": 100,
+      "kind": "STORAGE"
+    },
+    {
+      "address": "B-1-12",
+      "zone": "B",
+      "aisle": 1,
+      "row": 1,
+      "col": 12,
+      "capacity": 100,
+      "kind": "STORAGE"
+    },
+    {
+      "address": "B-1-13",
+      "zone": "B",
+      "aisle": 1,
+      "row": 1,
+      "col": 13,
+      "capacity": 100,
+      "kind": "STORAGE"
+    },
+    {
+      "address": "B-1-14",
+      "zone": "B",
+      "aisle": 1,
+      "row": 1,
+      "col": 14,
+      "capacity": 100,
+      "kind": "STORAGE"
+    },
+    {
+      "address": "B-1-15",
+      "zone": "B",
+      "aisle": 1,
+      "row": 1,
+      "col": 15,
+      "capacity": 100,
+      "kind": "STORAGE"
+    },
+    {
+      "address": "B-1-16",
+      "zone": "B",
+      "aisle": 1,
+      "row": 1,
+      "col": 16,
+      "capacity": 100,
+      "kind": "STORAGE"
+    },
+    {
+      "address": "B-1-17",
+      "zone": "B",
+      "aisle": 1,
+      "row": 1,
+      "col": 17,
+      "capacity": 100,
+      "kind": "STORAGE"
+    },
+    {
+      "address": "B-1-18",
+      "zone": "B",
+      "aisle": 1,
+      "row": 1,
+      "col": 18,
+      "capacity": 100,
+      "kind": "STORAGE"
+    },
+    {
+      "address": "B-1-19",
+      "zone": "B",
+      "aisle": 1,
+      "row": 1,
+      "col": 19,
+      "capacity": 100,
+      "kind": "STORAGE"
+    },
+    {
+      "address": "B-1-20",
+      "zone": "B",
+      "aisle": 1,
+      "row": 1,
+      "col": 20,
+      "capacity": 100,
+      "kind": "STORAGE"
     }
   ],
   "products": [
     {
-      "sku": "SKU-001",
-      "name": "Гвоздь 3 мм",
-      "barcode": "4600000000015"
+      "sku": "SKU-0001",
+      "name": "Вода питьевая",
+      "barcode": "2000000000015",
+      "unit": "шт.",
+      "category": "Напитки"
     },
     {
-      "sku": "SKU-002",
-      "name": "Шуруп 4x40",
-      "barcode": "4600000000022"
+      "sku": "SKU-0002",
+      "name": "Рис длиннозёрный",
+      "barcode": "2000000000022",
+      "unit": "упак.",
+      "category": "Бакалея"
     },
     {
-      "sku": "SKU-003",
-      "name": "Дюбель 6x40",
-      "barcode": "4600000000039"
+      "sku": "SKU-0003",
+      "name": "Кукуруза консервированная",
+      "barcode": "2000000000039",
+      "unit": "бут.",
+      "category": "Консервация"
     },
     {
-      "sku": "SKU-004",
-      "name": "Саморез 3.5x25",
-      "barcode": "4600000000046"
+      "sku": "SKU-0004",
+      "name": "Печенье овсяное",
+      "barcode": "2000000000046",
+      "unit": "шт.",
+      "category": "Снеки"
     },
     {
-      "sku": "SKU-005",
-      "name": "Анкер 10x100",
-      "barcode": "4600000000053"
+      "sku": "SKU-0005",
+      "name": "Средство для посуды",
+      "barcode": "2000000000053",
+      "unit": "упак.",
+      "category": "Бытовая химия"
     },
     {
-      "sku": "SKU-006",
-      "name": "Гайка М8",
-      "barcode": "4600000000060"
+      "sku": "SKU-0006",
+      "name": "Шампунь",
+      "barcode": "2000000000060",
+      "unit": "бут.",
+      "category": "Гигиена"
     },
     {
-      "sku": "SKU-007",
-      "name": "Шайба М8",
-      "barcode": "4600000000077"
+      "sku": "SKU-0007",
+      "name": "Бумага А4",
+      "barcode": "2000000000077",
+      "unit": "шт.",
+      "category": "Канцелярия"
     },
     {
-      "sku": "SKU-008",
-      "name": "Болт М10x60",
-      "barcode": "4600000000084"
+      "sku": "SKU-0008",
+      "name": "Батарейки AA",
+      "barcode": "2000000000084",
+      "unit": "упак.",
+      "category": "Электроника"
     },
     {
-      "sku": "SKU-009",
-      "name": "Изолента ПВХ",
-      "barcode": "4600000000091"
+      "sku": "SKU-0009",
+      "name": "Сок яблочный 500 г",
+      "barcode": "2000000000091",
+      "unit": "бут.",
+      "category": "Напитки"
     },
     {
-      "sku": "SKU-010",
-      "name": "Стяжка 200 мм",
-      "barcode": "4600000000107"
+      "sku": "SKU-0010",
+      "name": "Гречка ядрица 500 г",
+      "barcode": "2000000000107",
+      "unit": "шт.",
+      "category": "Бакалея"
     },
     {
-      "sku": "SKU-011",
-      "name": "Уголок 40x40",
-      "barcode": "4600000000114"
+      "sku": "SKU-0011",
+      "name": "Горошек зелёный 500 г",
+      "barcode": "2000000000114",
+      "unit": "упак.",
+      "category": "Консервация"
     },
     {
-      "sku": "SKU-012",
-      "name": "Петля 80 мм",
-      "barcode": "4600000000121"
+      "sku": "SKU-0012",
+      "name": "Шоколад молочный 500 г",
+      "barcode": "2000000000121",
+      "unit": "бут.",
+      "category": "Снеки"
+    },
+    {
+      "sku": "SKU-0013",
+      "name": "Порошок стиральный 500 г",
+      "barcode": "2000000000138",
+      "unit": "шт.",
+      "category": "Бытовая химия"
+    },
+    {
+      "sku": "SKU-0014",
+      "name": "Зубная паста 500 г",
+      "barcode": "2000000000145",
+      "unit": "упак.",
+      "category": "Гигиена"
+    },
+    {
+      "sku": "SKU-0015",
+      "name": "Ручка шариковая 500 г",
+      "barcode": "2000000000152",
+      "unit": "бут.",
+      "category": "Канцелярия"
+    },
+    {
+      "sku": "SKU-0016",
+      "name": "Кабель USB-C 500 г",
+      "barcode": "2000000000169",
+      "unit": "шт.",
+      "category": "Электроника"
+    },
+    {
+      "sku": "SKU-0017",
+      "name": "Чай чёрный 1 л",
+      "barcode": "2000000000176",
+      "unit": "упак.",
+      "category": "Напитки"
+    },
+    {
+      "sku": "SKU-0018",
+      "name": "Макароны 1 л",
+      "barcode": "2000000000183",
+      "unit": "бут.",
+      "category": "Бакалея"
+    },
+    {
+      "sku": "SKU-0019",
+      "name": "Томаты в собственном соку 1 л",
+      "barcode": "2000000000190",
+      "unit": "шт.",
+      "category": "Консервация"
+    },
+    {
+      "sku": "SKU-0020",
+      "name": "Орехи кешью 1 л",
+      "barcode": "2000000000206",
+      "unit": "упак.",
+      "category": "Снеки"
+    },
+    {
+      "sku": "SKU-0021",
+      "name": "Мыло жидкое 1 л",
+      "barcode": "2000000000213",
+      "unit": "бут.",
+      "category": "Бытовая химия"
+    },
+    {
+      "sku": "SKU-0022",
+      "name": "Салфетки бумажные 1 л",
+      "barcode": "2000000000220",
+      "unit": "шт.",
+      "category": "Гигиена"
+    },
+    {
+      "sku": "SKU-0023",
+      "name": "Маркер перманентный 1 л",
+      "barcode": "2000000000237",
+      "unit": "упак.",
+      "category": "Канцелярия"
+    },
+    {
+      "sku": "SKU-0024",
+      "name": "Лампа LED 1 л",
+      "barcode": "2000000000244",
+      "unit": "бут.",
+      "category": "Электроника"
+    },
+    {
+      "sku": "SKU-0025",
+      "name": "Кофе молотый стандарт",
+      "barcode": "2000000000251",
+      "unit": "шт.",
+      "category": "Напитки"
+    },
+    {
+      "sku": "SKU-0026",
+      "name": "Мука пшеничная стандарт",
+      "barcode": "2000000000268",
+      "unit": "упак.",
+      "category": "Бакалея"
+    },
+    {
+      "sku": "SKU-0027",
+      "name": "Фасоль красная стандарт",
+      "barcode": "2000000000275",
+      "unit": "бут.",
+      "category": "Консервация"
+    },
+    {
+      "sku": "SKU-0028",
+      "name": "Крекеры солёные стандарт",
+      "barcode": "2000000000282",
+      "unit": "шт.",
+      "category": "Снеки"
+    },
+    {
+      "sku": "SKU-0029",
+      "name": "Губки кухонные стандарт",
+      "barcode": "2000000000299",
+      "unit": "упак.",
+      "category": "Бытовая химия"
+    },
+    {
+      "sku": "SKU-0030",
+      "name": "Гель для душа стандарт",
+      "barcode": "2000000000305",
+      "unit": "бут.",
+      "category": "Гигиена"
+    },
+    {
+      "sku": "SKU-0031",
+      "name": "Блокнот стандарт",
+      "barcode": "2000000000312",
+      "unit": "шт.",
+      "category": "Канцелярия"
+    },
+    {
+      "sku": "SKU-0032",
+      "name": "Наушники проводные стандарт",
+      "barcode": "2000000000329",
+      "unit": "упак.",
+      "category": "Электроника"
+    },
+    {
+      "sku": "SKU-0033",
+      "name": "Лимонад эконом",
+      "barcode": "2000000000336",
+      "unit": "бут.",
+      "category": "Напитки"
+    },
+    {
+      "sku": "SKU-0034",
+      "name": "Сахар-песок эконом",
+      "barcode": "2000000000343",
+      "unit": "шт.",
+      "category": "Бакалея"
+    },
+    {
+      "sku": "SKU-0035",
+      "name": "Кукуруза консервированная эконом",
+      "barcode": "2000000000350",
+      "unit": "упак.",
+      "category": "Консервация"
+    },
+    {
+      "sku": "SKU-0036",
+      "name": "Батончик злаковый эконом",
+      "barcode": "2000000000367",
+      "unit": "бут.",
+      "category": "Снеки"
+    },
+    {
+      "sku": "SKU-0037",
+      "name": "Средство для посуды эконом",
+      "barcode": "2000000000374",
+      "unit": "шт.",
+      "category": "Бытовая химия"
+    },
+    {
+      "sku": "SKU-0038",
+      "name": "Шампунь эконом",
+      "barcode": "2000000000381",
+      "unit": "упак.",
+      "category": "Гигиена"
+    },
+    {
+      "sku": "SKU-0039",
+      "name": "Бумага А4 эконом",
+      "barcode": "2000000000398",
+      "unit": "бут.",
+      "category": "Канцелярия"
+    },
+    {
+      "sku": "SKU-0040",
+      "name": "Батарейки AA эконом",
+      "barcode": "2000000000404",
+      "unit": "шт.",
+      "category": "Электроника"
+    },
+    {
+      "sku": "SKU-0041",
+      "name": "Вода питьевая",
+      "barcode": "2000000000411",
+      "unit": "упак.",
+      "category": "Напитки"
+    },
+    {
+      "sku": "SKU-0042",
+      "name": "Рис длиннозёрный",
+      "barcode": "2000000000428",
+      "unit": "бут.",
+      "category": "Бакалея"
+    },
+    {
+      "sku": "SKU-0043",
+      "name": "Горошек зелёный",
+      "barcode": "2000000000435",
+      "unit": "шт.",
+      "category": "Консервация"
+    },
+    {
+      "sku": "SKU-0044",
+      "name": "Печенье овсяное",
+      "barcode": "2000000000442",
+      "unit": "упак.",
+      "category": "Снеки"
+    },
+    {
+      "sku": "SKU-0045",
+      "name": "Порошок стиральный",
+      "barcode": "2000000000459",
+      "unit": "бут.",
+      "category": "Бытовая химия"
+    },
+    {
+      "sku": "SKU-0046",
+      "name": "Зубная паста",
+      "barcode": "2000000000466",
+      "unit": "шт.",
+      "category": "Гигиена"
+    },
+    {
+      "sku": "SKU-0047",
+      "name": "Ручка шариковая",
+      "barcode": "2000000000473",
+      "unit": "упак.",
+      "category": "Канцелярия"
+    },
+    {
+      "sku": "SKU-0048",
+      "name": "Кабель USB-C",
+      "barcode": "2000000000480",
+      "unit": "бут.",
+      "category": "Электроника"
+    },
+    {
+      "sku": "SKU-0049",
+      "name": "Сок яблочный 500 г",
+      "barcode": "2000000000497",
+      "unit": "шт.",
+      "category": "Напитки"
+    },
+    {
+      "sku": "SKU-0050",
+      "name": "Гречка ядрица 500 г",
+      "barcode": "2000000000503",
+      "unit": "упак.",
+      "category": "Бакалея"
+    },
+    {
+      "sku": "SKU-0051",
+      "name": "Томаты в собственном соку 500 г",
+      "barcode": "2000000000510",
+      "unit": "бут.",
+      "category": "Консервация"
+    },
+    {
+      "sku": "SKU-0052",
+      "name": "Шоколад молочный 500 г",
+      "barcode": "2000000000527",
+      "unit": "шт.",
+      "category": "Снеки"
+    },
+    {
+      "sku": "SKU-0053",
+      "name": "Мыло жидкое 500 г",
+      "barcode": "2000000000534",
+      "unit": "упак.",
+      "category": "Бытовая химия"
+    },
+    {
+      "sku": "SKU-0054",
+      "name": "Салфетки бумажные 500 г",
+      "barcode": "2000000000541",
+      "unit": "бут.",
+      "category": "Гигиена"
+    },
+    {
+      "sku": "SKU-0055",
+      "name": "Маркер перманентный 500 г",
+      "barcode": "2000000000558",
+      "unit": "шт.",
+      "category": "Канцелярия"
+    },
+    {
+      "sku": "SKU-0056",
+      "name": "Лампа LED 500 г",
+      "barcode": "2000000000565",
+      "unit": "упак.",
+      "category": "Электроника"
+    },
+    {
+      "sku": "SKU-0057",
+      "name": "Чай чёрный 1 л",
+      "barcode": "2000000000572",
+      "unit": "бут.",
+      "category": "Напитки"
+    },
+    {
+      "sku": "SKU-0058",
+      "name": "Макароны 1 л",
+      "barcode": "2000000000589",
+      "unit": "шт.",
+      "category": "Бакалея"
+    },
+    {
+      "sku": "SKU-0059",
+      "name": "Фасоль красная 1 л",
+      "barcode": "2000000000596",
+      "unit": "упак.",
+      "category": "Консервация"
+    },
+    {
+      "sku": "SKU-0060",
+      "name": "Орехи кешью 1 л",
+      "barcode": "2000000000602",
+      "unit": "бут.",
+      "category": "Снеки"
+    },
+    {
+      "sku": "SKU-0061",
+      "name": "Губки кухонные 1 л",
+      "barcode": "2000000000619",
+      "unit": "шт.",
+      "category": "Бытовая химия"
+    },
+    {
+      "sku": "SKU-0062",
+      "name": "Гель для душа 1 л",
+      "barcode": "2000000000626",
+      "unit": "упак.",
+      "category": "Гигиена"
+    },
+    {
+      "sku": "SKU-0063",
+      "name": "Блокнот 1 л",
+      "barcode": "2000000000633",
+      "unit": "бут.",
+      "category": "Канцелярия"
+    },
+    {
+      "sku": "SKU-0064",
+      "name": "Наушники проводные 1 л",
+      "barcode": "2000000000640",
+      "unit": "шт.",
+      "category": "Электроника"
+    },
+    {
+      "sku": "SKU-0065",
+      "name": "Кофе молотый стандарт",
+      "barcode": "2000000000657",
+      "unit": "упак.",
+      "category": "Напитки"
+    },
+    {
+      "sku": "SKU-0066",
+      "name": "Мука пшеничная стандарт",
+      "barcode": "2000000000664",
+      "unit": "бут.",
+      "category": "Бакалея"
+    },
+    {
+      "sku": "SKU-0067",
+      "name": "Кукуруза консервированная стандарт",
+      "barcode": "2000000000671",
+      "unit": "шт.",
+      "category": "Консервация"
+    },
+    {
+      "sku": "SKU-0068",
+      "name": "Крекеры солёные стандарт",
+      "barcode": "2000000000688",
+      "unit": "упак.",
+      "category": "Снеки"
+    },
+    {
+      "sku": "SKU-0069",
+      "name": "Средство для посуды стандарт",
+      "barcode": "2000000000695",
+      "unit": "бут.",
+      "category": "Бытовая химия"
+    },
+    {
+      "sku": "SKU-0070",
+      "name": "Шампунь стандарт",
+      "barcode": "2000000000701",
+      "unit": "шт.",
+      "category": "Гигиена"
+    },
+    {
+      "sku": "SKU-0071",
+      "name": "Бумага А4 стандарт",
+      "barcode": "2000000000718",
+      "unit": "упак.",
+      "category": "Канцелярия"
+    },
+    {
+      "sku": "SKU-0072",
+      "name": "Батарейки AA стандарт",
+      "barcode": "2000000000725",
+      "unit": "бут.",
+      "category": "Электроника"
+    },
+    {
+      "sku": "SKU-0073",
+      "name": "Лимонад эконом",
+      "barcode": "2000000000732",
+      "unit": "шт.",
+      "category": "Напитки"
+    },
+    {
+      "sku": "SKU-0074",
+      "name": "Сахар-песок эконом",
+      "barcode": "2000000000749",
+      "unit": "упак.",
+      "category": "Бакалея"
+    },
+    {
+      "sku": "SKU-0075",
+      "name": "Горошек зелёный эконом",
+      "barcode": "2000000000756",
+      "unit": "бут.",
+      "category": "Консервация"
+    },
+    {
+      "sku": "SKU-0076",
+      "name": "Батончик злаковый эконом",
+      "barcode": "2000000000763",
+      "unit": "шт.",
+      "category": "Снеки"
+    },
+    {
+      "sku": "SKU-0077",
+      "name": "Порошок стиральный эконом",
+      "barcode": "2000000000770",
+      "unit": "упак.",
+      "category": "Бытовая химия"
+    },
+    {
+      "sku": "SKU-0078",
+      "name": "Зубная паста эконом",
+      "barcode": "2000000000787",
+      "unit": "бут.",
+      "category": "Гигиена"
+    },
+    {
+      "sku": "SKU-0079",
+      "name": "Ручка шариковая эконом",
+      "barcode": "2000000000794",
+      "unit": "шт.",
+      "category": "Канцелярия"
+    },
+    {
+      "sku": "SKU-0080",
+      "name": "Кабель USB-C эконом",
+      "barcode": "2000000000800",
+      "unit": "упак.",
+      "category": "Электроника"
+    },
+    {
+      "sku": "SKU-0081",
+      "name": "Вода питьевая",
+      "barcode": "2000000000817",
+      "unit": "бут.",
+      "category": "Напитки"
+    },
+    {
+      "sku": "SKU-0082",
+      "name": "Рис длиннозёрный",
+      "barcode": "2000000000824",
+      "unit": "шт.",
+      "category": "Бакалея"
+    },
+    {
+      "sku": "SKU-0083",
+      "name": "Томаты в собственном соку",
+      "barcode": "2000000000831",
+      "unit": "упак.",
+      "category": "Консервация"
+    },
+    {
+      "sku": "SKU-0084",
+      "name": "Печенье овсяное",
+      "barcode": "2000000000848",
+      "unit": "бут.",
+      "category": "Снеки"
+    },
+    {
+      "sku": "SKU-0085",
+      "name": "Мыло жидкое",
+      "barcode": "2000000000855",
+      "unit": "шт.",
+      "category": "Бытовая химия"
+    },
+    {
+      "sku": "SKU-0086",
+      "name": "Салфетки бумажные",
+      "barcode": "2000000000862",
+      "unit": "упак.",
+      "category": "Гигиена"
+    },
+    {
+      "sku": "SKU-0087",
+      "name": "Маркер перманентный",
+      "barcode": "2000000000879",
+      "unit": "бут.",
+      "category": "Канцелярия"
+    },
+    {
+      "sku": "SKU-0088",
+      "name": "Лампа LED",
+      "barcode": "2000000000886",
+      "unit": "шт.",
+      "category": "Электроника"
+    },
+    {
+      "sku": "SKU-0089",
+      "name": "Сок яблочный 500 г",
+      "barcode": "2000000000893",
+      "unit": "упак.",
+      "category": "Напитки"
+    },
+    {
+      "sku": "SKU-0090",
+      "name": "Гречка ядрица 500 г",
+      "barcode": "2000000000909",
+      "unit": "бут.",
+      "category": "Бакалея"
+    },
+    {
+      "sku": "SKU-0091",
+      "name": "Фасоль красная 500 г",
+      "barcode": "2000000000916",
+      "unit": "шт.",
+      "category": "Консервация"
+    },
+    {
+      "sku": "SKU-0092",
+      "name": "Шоколад молочный 500 г",
+      "barcode": "2000000000923",
+      "unit": "упак.",
+      "category": "Снеки"
+    },
+    {
+      "sku": "SKU-0093",
+      "name": "Губки кухонные 500 г",
+      "barcode": "2000000000930",
+      "unit": "бут.",
+      "category": "Бытовая химия"
+    },
+    {
+      "sku": "SKU-0094",
+      "name": "Гель для душа 500 г",
+      "barcode": "2000000000947",
+      "unit": "шт.",
+      "category": "Гигиена"
+    },
+    {
+      "sku": "SKU-0095",
+      "name": "Блокнот 500 г",
+      "barcode": "2000000000954",
+      "unit": "упак.",
+      "category": "Канцелярия"
+    },
+    {
+      "sku": "SKU-0096",
+      "name": "Наушники проводные 500 г",
+      "barcode": "2000000000961",
+      "unit": "бут.",
+      "category": "Электроника"
+    },
+    {
+      "sku": "SKU-0097",
+      "name": "Чай чёрный 1 л",
+      "barcode": "2000000000978",
+      "unit": "шт.",
+      "category": "Напитки"
+    },
+    {
+      "sku": "SKU-0098",
+      "name": "Макароны 1 л",
+      "barcode": "2000000000985",
+      "unit": "упак.",
+      "category": "Бакалея"
+    },
+    {
+      "sku": "SKU-0099",
+      "name": "Кукуруза консервированная 1 л",
+      "barcode": "2000000000992",
+      "unit": "бут.",
+      "category": "Консервация"
+    },
+    {
+      "sku": "SKU-0100",
+      "name": "Орехи кешью 1 л",
+      "barcode": "2000000001005",
+      "unit": "шт.",
+      "category": "Снеки"
     }
   ],
   "stock": [
     {
+      "address": "A-1-3",
+      "sku": "SKU-0002",
+      "qty": 17,
+      "lot": "LOT-0002",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-3",
+      "sku": "SKU-0003",
+      "qty": 2,
+      "lot": "LOT-0003",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-4",
+      "sku": "SKU-0004",
+      "qty": 13,
+      "lot": "LOT-0004",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-4",
+      "sku": "SKU-0005",
+      "qty": 4,
+      "lot": "LOT-0005",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-5",
+      "sku": "SKU-0006",
+      "qty": 8,
+      "lot": "LOT-0006",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-5",
+      "sku": "SKU-0007",
+      "qty": 7,
+      "lot": "LOT-0007",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-6",
+      "sku": "SKU-0008",
+      "qty": 5,
+      "lot": "LOT-0008",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-6",
+      "sku": "SKU-0009",
+      "qty": 18,
+      "lot": "LOT-0009",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-7",
+      "sku": "SKU-0010",
+      "qty": 19,
+      "lot": "LOT-0010",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-7",
+      "sku": "SKU-0011",
+      "qty": 8,
+      "lot": "LOT-0011",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-8",
+      "sku": "SKU-0012",
+      "qty": 13,
+      "lot": "LOT-0012",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-8",
+      "sku": "SKU-0013",
+      "qty": 7,
+      "lot": "LOT-0013",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-9",
+      "sku": "SKU-0014",
+      "qty": 19,
+      "lot": "LOT-0014",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-9",
+      "sku": "SKU-0015",
+      "qty": 22,
+      "lot": "LOT-0015",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-10",
+      "sku": "SKU-0016",
+      "qty": 12,
+      "lot": "LOT-0016",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-10",
+      "sku": "SKU-0017",
+      "qty": 2,
+      "lot": "LOT-0017",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-11",
+      "sku": "SKU-0018",
+      "qty": 13,
+      "lot": "LOT-0018",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-11",
+      "sku": "SKU-0019",
+      "qty": 22,
+      "lot": "LOT-0019",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-12",
+      "sku": "SKU-0020",
+      "qty": 4,
+      "lot": "LOT-0020",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-12",
+      "sku": "SKU-0021",
+      "qty": 20,
+      "lot": "LOT-0021",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-13",
+      "sku": "SKU-0022",
+      "qty": 13,
+      "lot": "LOT-0022",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-13",
+      "sku": "SKU-0023",
+      "qty": 7,
+      "lot": "LOT-0023",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-14",
+      "sku": "SKU-0024",
+      "qty": 24,
+      "lot": "LOT-0024",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-14",
+      "sku": "SKU-0025",
+      "qty": 14,
+      "lot": "LOT-0025",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-15",
+      "sku": "SKU-0026",
+      "qty": 20,
+      "lot": "LOT-0026",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-15",
+      "sku": "SKU-0027",
+      "qty": 2,
+      "lot": "LOT-0027",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-16",
+      "sku": "SKU-0028",
+      "qty": 16,
+      "lot": "LOT-0028",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-16",
+      "sku": "SKU-0029",
+      "qty": 18,
+      "lot": "LOT-0029",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-17",
+      "sku": "SKU-0030",
+      "qty": 19,
+      "lot": "LOT-0030",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-17",
+      "sku": "SKU-0031",
+      "qty": 14,
+      "lot": "LOT-0031",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-18",
+      "sku": "SKU-0032",
+      "qty": 8,
+      "lot": "LOT-0032",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-18",
+      "sku": "SKU-0033",
+      "qty": 2,
+      "lot": "LOT-0033",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-19",
+      "sku": "SKU-0034",
+      "qty": 20,
+      "lot": "LOT-0034",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-19",
+      "sku": "SKU-0035",
+      "qty": 11,
+      "lot": "LOT-0035",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-20",
+      "sku": "SKU-0036",
+      "qty": 10,
+      "lot": "LOT-0036",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "A-1-20",
+      "sku": "SKU-0037",
+      "qty": 7,
+      "lot": "LOT-0037",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
       "address": "B-1-1",
-      "sku": "SKU-002",
-      "qty": 20
+      "sku": "SKU-0038",
+      "qty": 17,
+      "lot": "LOT-0038",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-1",
+      "sku": "SKU-0039",
+      "qty": 3,
+      "lot": "LOT-0039",
+      "updated_at": "2026-12-04T09:00:00"
     },
     {
       "address": "B-1-2",
-      "sku": "SKU-009",
-      "qty": 15
+      "sku": "SKU-0040",
+      "qty": 20,
+      "lot": "LOT-0040",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-2",
+      "sku": "SKU-0041",
+      "qty": 24,
+      "lot": "LOT-0041",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-3",
+      "sku": "SKU-0042",
+      "qty": 8,
+      "lot": "LOT-0042",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-3",
+      "sku": "SKU-0043",
+      "qty": 4,
+      "lot": "LOT-0043",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-4",
+      "sku": "SKU-0044",
+      "qty": 2,
+      "lot": "LOT-0044",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-4",
+      "sku": "SKU-0045",
+      "qty": 10,
+      "lot": "LOT-0045",
+      "updated_at": "2026-12-04T09:00:00"
     },
     {
       "address": "B-1-5",
-      "sku": "SKU-004",
-      "qty": 25
+      "sku": "SKU-0046",
+      "qty": 20,
+      "lot": "LOT-0046",
+      "updated_at": "2026-12-04T09:00:00"
     },
     {
-      "address": "B-2-1",
-      "sku": "SKU-006",
-      "qty": 40
+      "address": "B-1-5",
+      "sku": "SKU-0047",
+      "qty": 20,
+      "lot": "LOT-0047",
+      "updated_at": "2026-12-04T09:00:00"
     },
     {
-      "address": "B-2-3",
-      "sku": "SKU-011",
-      "qty": 8
+      "address": "B-1-6",
+      "sku": "SKU-0048",
+      "qty": 8,
+      "lot": "LOT-0048",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-6",
+      "sku": "SKU-0049",
+      "qty": 14,
+      "lot": "LOT-0049",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-7",
+      "sku": "SKU-0050",
+      "qty": 8,
+      "lot": "LOT-0050",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-7",
+      "sku": "SKU-0051",
+      "qty": 21,
+      "lot": "LOT-0051",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-8",
+      "sku": "SKU-0052",
+      "qty": 19,
+      "lot": "LOT-0052",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-8",
+      "sku": "SKU-0053",
+      "qty": 9,
+      "lot": "LOT-0053",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-9",
+      "sku": "SKU-0054",
+      "qty": 6,
+      "lot": "LOT-0054",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-9",
+      "sku": "SKU-0055",
+      "qty": 2,
+      "lot": "LOT-0055",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-10",
+      "sku": "SKU-0056",
+      "qty": 24,
+      "lot": "LOT-0056",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-10",
+      "sku": "SKU-0057",
+      "qty": 4,
+      "lot": "LOT-0057",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-11",
+      "sku": "SKU-0058",
+      "qty": 3,
+      "lot": "LOT-0058",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-11",
+      "sku": "SKU-0059",
+      "qty": 16,
+      "lot": "LOT-0059",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-12",
+      "sku": "SKU-0060",
+      "qty": 9,
+      "lot": "LOT-0060",
+      "updated_at": "2026-12-04T09:00:00"
+    },
+    {
+      "address": "B-1-12",
+      "sku": "SKU-0061",
+      "qty": 9,
+      "lot": "LOT-0061",
+      "updated_at": "2026-12-04T09:00:00"
     }
   ]
 }
