@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import sqlite3
+from datetime import UTC, datetime
 
 BASE = pathlib.Path(__file__).resolve().parent
-DB_PATH = BASE / "wms.db"
+DB_PATH = pathlib.Path(os.environ.get("WMS_DB") or BASE / "wms.db")
 SEED_PATH = BASE / "seed.json"
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cells (
@@ -62,10 +64,21 @@ CREATE TABLE IF NOT EXISTS log (
     type         TEXT NOT NULL,
     from_address TEXT,
     to_address   TEXT,
+    sku          TEXT,
     product_name TEXT NOT NULL,
+    unit         TEXT,
     qty          INTEGER NOT NULL,
     ts           TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_log_task ON log(task_id);
+CREATE INDEX IF NOT EXISTS idx_log_type ON log(type);
+CREATE INDEX IF NOT EXISTS idx_log_ts ON log(ts);
 """
 
 
@@ -77,7 +90,7 @@ def connect() -> sqlite3.Connection:
 
 
 def reset() -> None:
-    """Удалить базу и заново залить seed."""
+    """Пересоздать базу с нуля. Вызывается только при старте."""
     for suffix in ("", "-wal", "-shm"):
         path = pathlib.Path(str(DB_PATH) + suffix)
         if path.exists():
@@ -88,7 +101,41 @@ def reset() -> None:
         con.execute("PRAGMA journal_mode = WAL")
         con.executescript(SCHEMA)
         con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        _load_seed(con)
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            _insert_seed(con)
+            _set_reset_token(con)
+            bump_version(con)
+            con.commit()
+        except Exception:
+            con.rollback()
+            raise
+    finally:
+        con.close()
+
+
+def reset_data() -> None:
+    """Очистить данные и залить seed заново, не трогая файл базы.
+
+    Безопасно при работающих запросах: очистка и заливка идут одной транзакцией,
+    а читатели в режиме WAL видят либо старое, либо новое состояние.
+    """
+    con = connect()
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        con.execute("DELETE FROM log")
+        con.execute("DELETE FROM tasks")
+        con.execute("DELETE FROM stock")
+        con.execute("DELETE FROM products")
+        con.execute("DELETE FROM cells")
+        con.execute("DELETE FROM sqlite_sequence WHERE name IN ('tasks', 'log')")
+        _insert_seed(con)
+        _set_reset_token(con)
+        bump_version(con)
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
     finally:
         con.close()
 
@@ -111,52 +158,73 @@ def ensure() -> None:
         reset()
 
 
-def _load_seed(con: sqlite3.Connection) -> None:
+def _set_reset_token(con: sqlite3.Connection) -> None:
+    """Токен, который меняется при каждом сбросе: клиенты по нему сбрасывают кэш."""
+    token = datetime.now(UTC).isoformat(timespec="microseconds")
+    con.execute(
+        "INSERT OR REPLACE INTO meta(key, value) VALUES('reset_token', ?)", (token,)
+    )
+
+
+def reset_token(con: sqlite3.Connection) -> str:
+    row = con.execute("SELECT value FROM meta WHERE key = 'reset_token'").fetchone()
+    return row["value"] if row else ""
+
+
+def state_version(con: sqlite3.Connection) -> int:
+    """Растёт при каждом изменении склада: по нему считается ETag."""
+    row = con.execute("SELECT value FROM meta WHERE key = 'state_version'").fetchone()
+    return int(row["value"]) if row else 0
+
+
+def bump_version(con: sqlite3.Connection) -> None:
+    con.execute(
+        """INSERT INTO meta(key, value) VALUES('state_version', '1')
+           ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1"""
+    )
+
+
+def _insert_seed(con: sqlite3.Connection) -> None:
+    """Вставка seed внутри уже открытой транзакции."""
     data = json.loads(SEED_PATH.read_text(encoding="utf-8"))
 
-    con.execute("BEGIN IMMEDIATE")
-    try:
-        for cell in data["cells"]:
-            con.execute(
-                """INSERT INTO cells(address, zone, aisle, row, col, capacity, kind)
-                   VALUES(?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    cell["address"],
-                    cell["zone"],
-                    cell.get("aisle", 1),
-                    cell["row"],
-                    cell["col"],
-                    cell.get("capacity", 0),
-                    cell.get("kind", "PICK_FACE"),
-                ),
-            )
-        for product in data["products"]:
-            con.execute(
-                """INSERT INTO products(sku, name, barcode, unit, category)
-                   VALUES(?, ?, ?, ?, ?)""",
-                (
-                    product["sku"],
-                    product["name"],
-                    product["barcode"],
-                    product.get("unit", "шт."),
-                    product.get("category", ""),
-                ),
-            )
-        for item in data["stock"]:
-            con.execute(
-                """INSERT INTO stock(cell_id, product_id, qty, lot, updated_at)
-                   SELECT c.id, p.id, ?, ?, ?
-                   FROM cells c, products p
-                   WHERE c.address = ? AND p.sku = ?""",
-                (
-                    item["qty"],
-                    item.get("lot"),
-                    item.get("updated_at"),
-                    item["address"],
-                    item["sku"],
-                ),
-            )
-        con.commit()
-    except Exception:
-        con.rollback()
-        raise
+    for cell in data["cells"]:
+        con.execute(
+            """INSERT INTO cells(address, zone, aisle, row, col, capacity, kind)
+               VALUES(?, ?, ?, ?, ?, ?, ?)""",
+            (
+                cell["address"],
+                cell["zone"],
+                cell.get("aisle", 1),
+                cell["row"],
+                cell["col"],
+                cell.get("capacity", 0),
+                cell.get("kind", "PICK_FACE"),
+            ),
+        )
+    for product in data["products"]:
+        con.execute(
+            """INSERT INTO products(sku, name, barcode, unit, category)
+               VALUES(?, ?, ?, ?, ?)""",
+            (
+                product["sku"],
+                product["name"],
+                product["barcode"],
+                product.get("unit", "шт."),
+                product.get("category", ""),
+            ),
+        )
+    for item in data["stock"]:
+        con.execute(
+            """INSERT INTO stock(cell_id, product_id, qty, lot, updated_at)
+               SELECT c.id, p.id, ?, ?, ?
+               FROM cells c, products p
+               WHERE c.address = ? AND p.sku = ?""",
+            (
+                item["qty"],
+                item.get("lot"),
+                item.get("updated_at"),
+                item["address"],
+                item["sku"],
+            ),
+        )

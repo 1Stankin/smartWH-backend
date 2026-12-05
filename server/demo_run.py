@@ -5,11 +5,12 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 
 import requests
 
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("WMS_BASE", "http://127.0.0.1:8000")
 SKU = "SKU-0001"
 
 

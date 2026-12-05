@@ -11,9 +11,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -25,6 +26,9 @@ app = FastAPI(
     version="1.0.0",
     description="Прототип WMS с адресным хранением: задания, остатки, журнал.",
 )
+
+# Ответы сжимаются: /state на 15 КБ по сети едет примерно втрое легче.
+app.add_middleware(GZipMiddleware, minimum_size=800)
 
 db.ensure()
 
@@ -98,8 +102,6 @@ class ScanIn(BaseModel):
     scanned_address: str | None = None
 
 
-
-
 # ---------------------------------------------------------------- помощники
 
 
@@ -134,6 +136,11 @@ def cell_payload(con, address: str) -> dict:
     items = products_in_cell(con, cell["id"])
     total = sum(item["qty"] for item in items)
     capacity = cell["capacity"] or 0
+    reserved = con.execute(
+        """SELECT COALESCE(SUM(qty), 0) AS total FROM tasks
+           WHERE status = 'new' AND to_address = ? AND type IN ('place', 'move')""",
+        (cell["address"],),
+    ).fetchone()["total"]
     return {
         "address": cell["address"],
         "zone": cell["zone"],
@@ -143,13 +150,19 @@ def cell_payload(con, address: str) -> dict:
         "capacity": capacity,
         "kind": cell["kind"],
         "total": total,
+        "reserved": reserved,
+        "free": max(capacity - total - reserved, 0) if capacity else None,
         "fill_percent": round(total / capacity * 100) if capacity else 0,
         "rows": items,
     }
 
 
-def all_cell_payloads(con) -> list[dict]:
-    """Один запрос вместо N+1: ячейки и их содержимое собираются разом."""
+def all_cell_payloads(con, with_rows: bool = True) -> list[dict]:
+    """Один запрос вместо N+1: ячейки и их содержимое собираются разом.
+
+    with_rows=False — облегчённый ответ для карты: только занятость,
+    без списка товаров внутри каждой ячейки.
+    """
     cells = con.execute(
         """SELECT id, address, zone, aisle, row, col, capacity, kind
            FROM cells ORDER BY zone, col"""
@@ -177,25 +190,40 @@ def all_cell_payloads(con) -> list[dict]:
             }
         )
 
+    reserved_by_address = {
+        row["to_address"]: row["total"]
+        for row in con.execute(
+            """SELECT to_address, SUM(qty) AS total FROM tasks
+               WHERE status = 'new' AND to_address IS NOT NULL
+                 AND type IN ('place', 'move')
+               GROUP BY to_address"""
+        ).fetchall()
+    }
+
     payloads = []
     for cell in cells:
         items = by_cell.get(cell["id"], [])
         total = sum(item["qty"] for item in items)
         capacity = cell["capacity"] or 0
-        payloads.append(
-            {
-                "address": cell["address"],
-                "zone": cell["zone"],
-                "aisle": cell["aisle"],
-                "row": cell["row"],
-                "col": cell["col"],
-                "capacity": capacity,
-                "kind": cell["kind"],
-                "total": total,
-                "fill_percent": round(total / capacity * 100) if capacity else 0,
-                "rows": items,
-            }
-        )
+        reserved = reserved_by_address.get(cell["address"], 0)
+        payload = {
+            "address": cell["address"],
+            "zone": cell["zone"],
+            "aisle": cell["aisle"],
+            "row": cell["row"],
+            "col": cell["col"],
+            "capacity": capacity,
+            "kind": cell["kind"],
+            "total": total,
+            "reserved": reserved,
+            "free": max(capacity - total - reserved, 0) if capacity else None,
+            "fill_percent": round(total / capacity * 100) if capacity else 0,
+        }
+        if with_rows:
+            payload["rows"] = items
+        else:
+            payload["skus"] = len(items)
+        payloads.append(payload)
     return payloads
 
 
@@ -241,6 +269,37 @@ def add_stock(con, address: str, product_id: int, delta: int) -> None:
         )
 
 
+def check_capacity(con, address: str, qty: int) -> None:
+    """Хватит ли места с учётом уже лежащего товара и открытых заданий.
+
+    Проверка на создании задания не даёт запланировать больше, чем влезет:
+    два задания по 60 в ячейку на 100 отклоняются сразу, а не на подтверждении.
+    """
+    cell = cell_row(con, address)
+    capacity = cell["capacity"] or 0
+    if not capacity:
+        return
+
+    used = con.execute(
+        "SELECT COALESCE(SUM(qty), 0) AS total FROM stock WHERE cell_id = ?",
+        (cell["id"],),
+    ).fetchone()["total"]
+    pending = con.execute(
+        """SELECT COALESCE(SUM(qty), 0) AS total FROM tasks
+           WHERE status = 'new' AND to_address = ? AND type IN ('place', 'move')""",
+        (cell["address"],),
+    ).fetchone()["total"]
+
+    free = capacity - used - pending
+    if qty > free:
+        raise ApiError(
+            409,
+            "capacity_exceeded",
+            f"Не хватает места в ячейке {cell['address']}: вместимость {capacity}, "
+            f"занято {used}, в открытых заданиях {pending}, свободно {max(free, 0)}",
+        )
+
+
 def task_payload(con, task_id: int) -> dict:
     row = con.execute(TASK_SELECT + " WHERE t.id = ?", (task_id,)).fetchone()
     if row is None:
@@ -248,8 +307,6 @@ def task_payload(con, task_id: int) -> dict:
     data = dict(row)
     data["type_label"] = TYPE_LABELS[data["type"]]
     return data
-
-
 
 
 # ---------------------------------------------------------------- служебное
@@ -269,10 +326,30 @@ def health():
 
 
 @app.get("/state")
-def state():
+def state(request: Request, rows: bool = True):
+    """Состояние склада.
+
+    rows=false — только цифры по ячейкам, без товаров: заметно легче для карты.
+    Если клиент присылает If-None-Match с прошлым ETag, а склад не менялся,
+    сервер отвечает 304 без тела.
+    """
     con = db.connect()
     try:
-        return {"cells": all_cell_payloads(con)}
+        token = db.reset_token(con)
+        version = db.state_version(con)
+        etag = f'W/"{token}-{version}"'
+
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "no-cache"})
+
+        return JSONResponse(
+            {
+                "reset_token": token,
+                "version": version,
+                "cells": all_cell_payloads(con, with_rows=rows),
+            },
+            headers={"ETag": etag, "Cache-Control": "no-cache"},
+        )
     finally:
         con.close()
 
@@ -340,8 +417,42 @@ def product_by_code(code: str):
         con.close()
 
 
+@app.get("/products/{sku}/stock")
+def product_stock(sku: str):
+    con = db.connect()
+    try:
+        product = con.execute(
+            "SELECT * FROM products WHERE sku = ?", (sku.strip(),)
+        ).fetchone()
+        if product is None:
+            raise ApiError(404, "product_not_found", f"Товар {sku} не найден")
+
+        rows = con.execute(
+            """SELECT c.address, c.capacity, s.qty, s.lot, s.updated_at
+               FROM stock s
+               JOIN cells c ON c.id = s.cell_id
+               WHERE s.product_id = ? AND s.qty > 0
+               ORDER BY c.address""",
+            (product["id"],),
+        ).fetchall()
+
+        locations = [dict(row) for row in rows]
+        return {
+            "sku": product["sku"],
+            "name": product["name"],
+            "barcode": product["barcode"],
+            "unit": product["unit"],
+            "category": product["category"],
+            "total": sum(item["qty"] for item in locations),
+            "locations": locations,
+        }
+    finally:
+        con.close()
+
+
 @app.get("/placement/suggest")
 def placement_suggest(sku: str, qty: int = Query(default=1, ge=1, le=100_000)):
+    sku = sku.strip()
     con = db.connect()
     try:
         product = con.execute(
@@ -353,6 +464,9 @@ def placement_suggest(sku: str, qty: int = Query(default=1, ge=1, le=100_000)):
         cells = con.execute(
             """SELECT c.address, c.zone, c.kind, c.capacity,
                       COALESCE((SELECT SUM(s.qty) FROM stock s WHERE s.cell_id = c.id), 0) AS used,
+                      COALESCE((SELECT SUM(t.qty) FROM tasks t
+                                WHERE t.status = 'new' AND t.to_address = c.address
+                                  AND t.type IN ('place', 'move')), 0) AS reserved,
                       COALESCE((SELECT SUM(s.qty) FROM stock s
                                 WHERE s.cell_id = c.id AND s.product_id = ?), 0) AS same
                FROM cells c""",
@@ -361,7 +475,7 @@ def placement_suggest(sku: str, qty: int = Query(default=1, ge=1, le=100_000)):
 
         suggestions = []
         for cell in cells:
-            free = (cell["capacity"] or 0) - cell["used"]
+            free = (cell["capacity"] or 0) - cell["used"] - cell["reserved"]
             if free < qty:
                 continue
             suggestions.append(
@@ -371,6 +485,7 @@ def placement_suggest(sku: str, qty: int = Query(default=1, ge=1, le=100_000)):
                     "kind": cell["kind"],
                     "capacity": cell["capacity"],
                     "used": cell["used"],
+                    "reserved": cell["reserved"],
                     "free": free,
                     "already_here": cell["same"],
                     "_score": (
@@ -400,6 +515,7 @@ def placement_suggest(sku: str, qty: int = Query(default=1, ge=1, le=100_000)):
 
 @app.post("/tasks", status_code=201)
 def create_task(body: TaskIn):
+    sku = body.sku.strip()
     from_address = normalize(body.from_address) if body.from_address else None
     to_address = normalize(body.to_address) if body.to_address else None
 
@@ -431,14 +547,17 @@ def create_task(body: TaskIn):
     con.execute("BEGIN IMMEDIATE")
     try:
         product = con.execute(
-            "SELECT id, name FROM products WHERE sku = ?", (body.sku,)
+            "SELECT id, name FROM products WHERE sku = ?", (sku,)
         ).fetchone()
         if product is None:
-            raise ApiError(404, "product_not_found", f"Товар {body.sku} не найден")
+            raise ApiError(404, "product_not_found", f"Товар {sku} не найден")
 
         for address in (from_address, to_address):
             if address:
                 cell_row(con, address)
+
+        if to_address and body.type in ("place", "move"):
+            check_capacity(con, to_address, body.qty)
 
         cursor = con.execute(
             """INSERT INTO tasks(type, from_address, to_address, product_id, qty, created_at)
@@ -446,6 +565,7 @@ def create_task(body: TaskIn):
             (body.type, from_address, to_address, product["id"], body.qty, now_iso()),
         )
         task_id = cursor.lastrowid
+        db.bump_version(con)
         con.commit()
         return task_payload(con, task_id)
     except ApiError:
@@ -582,8 +702,47 @@ def cancel_task(task_id: int):
             "UPDATE tasks SET status='cancelled', cancelled_at=? WHERE id=?",
             (now_iso(), task_id),
         )
+        db.bump_version(con)
         con.commit()
         return {"ok": True, "status": "cancelled", "task": task_id, "already": False}
+    except ApiError:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
+@app.delete("/tasks/{task_id}")
+def delete_task(task_id: int):
+    """Удалить задание из списка.
+
+    Остатки не меняются: если задание было новым, освобождается только
+    зарезервированное место. Журнал остаётся нетронутым — записи о
+    выполненных операциях хранят свои данные и без задания.
+    """
+    con = db.connect()
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        task = con.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if task is None:
+            con.rollback()
+            return {
+                "ok": True,
+                "deleted": task_id,
+                "already": True,
+                "note": "Задание уже удалено, остатки не менялись",
+            }
+
+        con.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+        db.bump_version(con)
+        con.commit()
+        return {
+            "ok": True,
+            "deleted": task_id,
+            "status": task["status"],
+            "already": False,
+            "note": "Остатки не изменились, журнал сохранён",
+        }
     except ApiError:
         con.rollback()
         raise
@@ -619,24 +778,22 @@ def confirm_task(task_id: int, body: ConfirmIn | None = None):
 
         # подтверждение адреса: QR ячейки или ручной ввод
         expected = [a for a in (task["from_address"], task["to_address"]) if a]
-        if body.scanned_address:
-            scanned_address = normalize(body.scanned_address)
-            if scanned_address not in expected:
-                raise ApiError(
-                    409,
-                    "wrong_address",
-                    f"Это другая ячейка: {scanned_address}. Ожидалась {', '.join(expected)}",
-                )
+        scanned_address = normalize(body.scanned_address) if body.scanned_address else None
+        if scanned_address and scanned_address not in expected:
+            raise ApiError(
+                409,
+                "wrong_address",
+                f"Это другая ячейка: {scanned_address}. Ожидалась {', '.join(expected)}",
+            )
 
         # сверка кода: обязательна для отбора, проверяется всегда, если передана
-        if body.scanned_code:
+        scanned_code = body.scanned_code.strip() if body.scanned_code else None
+        if scanned_code:
             scanned = con.execute(
-                "SELECT * FROM products WHERE barcode = ?", (body.scanned_code.strip(),)
+                "SELECT * FROM products WHERE barcode = ?", (scanned_code,)
             ).fetchone()
             if scanned is None:
-                raise ApiError(
-                    409, "unknown_code", f"Неизвестный код: {body.scanned_code}"
-                )
+                raise ApiError(409, "unknown_code", f"Неизвестный код: {scanned_code}")
             if scanned["id"] != product["id"]:
                 raise ApiError(
                     409, "wrong_product", f"Это другой товар: {scanned['name']}"
@@ -664,18 +821,21 @@ def confirm_task(task_id: int, body: ConfirmIn | None = None):
         con.execute(
             """UPDATE tasks SET status='done', scanned_code=?, scanned_address=?,
                                 done_at=?, qty=? WHERE id=?""",
-            (body.scanned_code, body.scanned_address, stamp, qty, task_id),
+            (scanned_code, scanned_address, stamp, qty, task_id),
         )
+        db.bump_version(con)
         con.execute(
             """INSERT INTO log(task_id, type, from_address, to_address,
-                               product_name, qty, ts)
-               VALUES(?, ?, ?, ?, ?, ?, ?)""",
+                               sku, product_name, unit, qty, ts)
+               VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 task_id,
                 task["type"],
                 task["from_address"],
                 task["to_address"],
+                product["sku"],
                 product["name"],
+                product["unit"],
                 qty,
                 stamp,
             ),
@@ -698,13 +858,56 @@ def confirm_task(task_id: int, body: ConfirmIn | None = None):
 
 
 @app.get("/log")
-def read_log(limit: int = Query(default=100, ge=1, le=1000)):
+def read_log(
+    limit: int = Query(default=100, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+    task_id: int | None = None,
+    type: Literal["place", "move", "pick"] | None = None,
+    address: str | None = None,
+    since: str | None = None,
+    before: str | None = None,
+):
+    conditions: list[str] = []
+    params: list = []
+
+    if task_id is not None:
+        conditions.append("task_id = ?")
+        params.append(task_id)
+    if type:
+        conditions.append("type = ?")
+        params.append(type)
+    if address:
+        normalized = normalize(address)
+        conditions.append("(from_address = ? OR to_address = ?)")
+        params.extend([normalized, normalized])
+    for value, operator in ((since, ">="), (before, "<")):
+        if value:
+            try:
+                parsed = datetime.fromisoformat(value)
+            except ValueError:
+                raise ApiError(400, "invalid_time", f"Некорректная дата: {value}")
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=UTC)
+            conditions.append(f"ts {operator} ?")
+            params.append(parsed.astimezone(UTC).isoformat(timespec="seconds"))
+
+    where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+
     con = db.connect()
     try:
+        total = con.execute(
+            "SELECT COUNT(*) AS n FROM log" + where, tuple(params)
+        ).fetchone()["n"]
         rows = con.execute(
-            "SELECT * FROM log ORDER BY id DESC LIMIT ?", (limit,)
+            "SELECT * FROM log" + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
+            (*params, limit, offset),
         ).fetchall()
-        return {"entries": [dict(r) for r in rows]}
+        entries = []
+        for row in rows:
+            entry = dict(row)
+            entry["type_label"] = TYPE_LABELS[entry["type"]]
+            entries.append(entry)
+        return {"count": total, "entries": entries}
     finally:
         con.close()
 
@@ -714,5 +917,13 @@ def read_log(limit: int = Query(default=100, ge=1, le=1000)):
 
 @app.post("/reset")
 def reset():
-    db.reset()
-    return {"ok": True, "message": "Склад сброшен к стартовым данным"}
+    db.reset_data()
+    con = db.connect()
+    try:
+        return {
+            "ok": True,
+            "reset_token": db.reset_token(con),
+            "message": "Склад сброшен к стартовым данным",
+        }
+    finally:
+        con.close()

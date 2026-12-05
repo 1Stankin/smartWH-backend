@@ -1,11 +1,12 @@
 """Приёмочный прогон: демо-сценарий, TC-01…TC-06 и дополнительные проверки."""
 from __future__ import annotations
 
+import os
 import sys
 
 import requests
 
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("WMS_BASE", "http://127.0.0.1:8000")
 SKU = "SKU-0001"
 OTHER_SKU = "SKU-0002"
 UNKNOWN_CODE = "2000000009996"
@@ -98,11 +99,37 @@ def main() -> int:
     other = barcode_of(OTHER_SKU)
     print(f"{SKU}: {right} | {OTHER_SKU}: {other}\n")
 
+    # ---------------------------------------------------------- кэш состояния
+    first_state = requests.get(f"{BASE}/state", timeout=5)
+    etag = first_state.headers.get("etag", "")
+    check("в /state есть версия и ETag", bool(etag) and "version" in first_state.json(), etag)
+    cached = requests.get(f"{BASE}/state", headers={"If-None-Match": etag}, timeout=5)
+    check("неизменённый склад отдаётся как 304 без тела",
+          cached.status_code == 304 and cached.content == b"",
+          f"{cached.status_code}, {len(cached.content)} байт")
+
+    compact = requests.get(f"{BASE}/state", params={"rows": "false"}, timeout=5).json()
+    check("компактный /state без списка товаров",
+          all("rows" not in c and "skus" in c for c in compact["cells"]),
+          str(list(compact["cells"][0])[:8]))
+
     # ---------------------------------------------------------- демо
     check("старт: A-1-1 и A-1-2 пусты", qty("A-1-1") == 0 and qty("A-1-2") == 0)
     check("старт: у SKU-0001 нет остатка", sku_total(SKU) == 0)
     check("старт: 60 товаров с остатком", products(in_stock="true")["count"] == 60,
           str(products(in_stock="true")["count"]))
+
+    spaced = requests.post(
+        f"{BASE}/tasks",
+        json={"type": "place", "to_address": "A-1-1", "sku": f" {SKU} ", "qty": 1},
+        timeout=5,
+    )
+    check("SKU с пробелами принимается", spaced.status_code == 201, spaced.text)
+
+    changed = requests.get(f"{BASE}/state", headers={"If-None-Match": etag}, timeout=5)
+    check("после нового задания ETag меняется",
+          changed.status_code == 200 and changed.headers.get("etag") != etag,
+          f"{changed.status_code}, {changed.headers.get('etag')}")
 
     confirm(create("place", 10, to="A-1-1")["id"])
     check("размещение: 10 / 0", qty("A-1-1") == 10 and qty("A-1-2") == 0,
@@ -234,12 +261,63 @@ def main() -> int:
           and code_of(response) == "insufficient_stock", response.text)
     check("TC-04 остаток остался 1", qty("A-1-2") == 1, str(qty("A-1-2")))
 
-    # переполнение вместимости
-    overflow = create("place", 500, to="B-1-13")
-    response = confirm(overflow["id"])
-    check("переполнение ячейки отклонено", response.status_code == 409
-          and code_of(response) == "capacity_exceeded", response.text)
+    # переполнение вместимости проверяется уже при создании
+    overflow = requests.post(
+        f"{BASE}/tasks",
+        json={"type": "place", "to_address": "B-1-13", "sku": SKU, "qty": 500},
+        timeout=5,
+    )
+    check("переполнение ячейки отклонено при создании",
+          overflow.status_code == 409 and code_of(overflow) == "capacity_exceeded",
+          overflow.text)
     check("остаток в B-1-13 не появился", qty("B-1-13") == 0, str(qty("B-1-13")))
+
+    # два задания на размещение в сумме больше ёмкости — замечание с доски
+    first = create("place", 60, to="B-1-13")
+    second = requests.post(
+        f"{BASE}/tasks",
+        json={"type": "place", "to_address": "B-1-13", "sku": SKU, "qty": 50},
+        timeout=5,
+    )
+    check("сумма открытых заданий учитывается",
+          second.status_code == 409 and code_of(second) == "capacity_exceeded",
+          second.text)
+
+    exact = create("place", 40, to="B-1-13")
+    check("ровно в ёмкость вместе с открытым заданием проходит", exact["qty"] == 40,
+          str(exact["id"]))
+
+    cell = next(c for c in state()["cells"] if c["address"] == "B-1-13")
+    check("клиент видит резерв и свободное место",
+          cell["reserved"] == 100 and cell["free"] == 0,
+          f"reserved={cell['reserved']}, free={cell['free']}")
+
+    for task in (first, exact):
+        requests.post(f"{BASE}/tasks/{task['id']}/cancel", timeout=5).raise_for_status()
+    cell = next(c for c in state()["cells"] if c["address"] == "B-1-13")
+    check("после отмены резерв снят", cell["reserved"] == 0 and cell["free"] == 100,
+          f"reserved={cell['reserved']}, free={cell['free']}")
+    freed = create("place", 100, to="B-1-13")
+    check("после отмены отложенный объём освобождает место", freed["qty"] == 100)
+    requests.post(f"{BASE}/tasks/{freed['id']}/cancel", timeout=5).raise_for_status()
+
+    # ---------------------------------------------------------- удаление задания
+    removable = create("place", 30, to="B-1-13")
+    reserved = next(c for c in state()["cells"] if c["address"] == "B-1-13")["reserved"]
+    deleted = requests.delete(f"{BASE}/tasks/{removable['id']}", timeout=5)
+    check("новое задание удаляется",
+          deleted.status_code == 200 and deleted.json().get("deleted") == removable["id"],
+          deleted.text)
+    check("удаление снимает резерв",
+          reserved == 30
+          and next(c for c in state()["cells"] if c["address"] == "B-1-13")["reserved"] == 0,
+          f"до {reserved}, после 0")
+    check("удалённого задания нет в списке",
+          all(t["id"] != removable["id"]
+              for t in requests.get(f"{BASE}/tasks", timeout=5).json()["tasks"]))
+    again = requests.delete(f"{BASE}/tasks/{removable['id']}", timeout=5)
+    check("повторное удаление идемпотентно",
+          again.status_code == 200 and again.json().get("already") is True, again.text)
 
     cancel = requests.post(f"{BASE}/tasks/{over['id']}/cancel", timeout=5)
     check("задание отменяется", cancel.status_code == 200
@@ -259,6 +337,9 @@ def main() -> int:
           body.get("ok") is False and body.get("code") == "already_done", str(body))
     check("TC-05 остатки 6 / 1", qty("A-1-1") == 6 and qty("A-1-2") == 1,
           f"{qty('A-1-1')} / {qty('A-1-2')}")
+    check("журнал: отказы и повтор не добавили записей",
+          requests.get(f"{BASE}/log", timeout=5).json()["count"] == 3,
+          str(requests.get(f'{BASE}/log', timeout=5).json()["count"]))
 
     # ---------------------------------------------------------- каталог
     all_products = products()
@@ -298,18 +379,105 @@ def main() -> int:
     entries = requests.get(f"{BASE}/log", timeout=5).json()["entries"]
     check("журнал: три успешные операции", len(entries) == 3, f"записей: {len(entries)}")
 
+    log_all = requests.get(f"{BASE}/log", timeout=5).json()
+    check("журнал: общее количество", log_all["count"] == 3, str(log_all["count"]))
+    check("журнал: тип с подписью, SKU и единица",
+          all(e.get("type_label") and e.get("sku") and e.get("unit")
+              for e in log_all["entries"]), str(log_all["entries"][0]))
+
+    rows = {entry["type"]: entry for entry in log_all["entries"]}
+    check("журнал: размещение 10 в A-1-1",
+          rows.get("place", {}).get("to_address") == "A-1-1"
+          and rows["place"]["qty"] == 10 and rows["place"]["sku"] == SKU,
+          str(rows.get("place")))
+    check("журнал: перемещение 4 из A-1-1 в A-1-2",
+          rows.get("move", {}).get("from_address") == "A-1-1"
+          and rows["move"]["to_address"] == "A-1-2" and rows["move"]["qty"] == 4,
+          str(rows.get("move")))
+    check("журнал: отбор 3 из A-1-2",
+          rows.get("pick", {}).get("from_address") == "A-1-2"
+          and rows["pick"]["to_address"] is None and rows["pick"]["qty"] == 3,
+          str(rows.get("pick")))
+
+    by_task = requests.get(f"{BASE}/log", params={"task_id": pick["id"]}, timeout=5).json()
+    check("журнал: фильтр по заданию",
+          by_task["count"] == 1 and by_task["entries"][0]["task_id"] == pick["id"],
+          str(by_task["count"]))
+
+    by_type = requests.get(f"{BASE}/log", params={"type": "move"}, timeout=5).json()
+    check("журнал: фильтр по типу",
+          by_type["count"] == 1 and by_type["entries"][0]["type"] == "move",
+          str(by_type["count"]))
+
+    by_addr = requests.get(f"{BASE}/log", params={"address": "а-1-2"}, timeout=5).json()
+    check("журнал: фильтр по адресу в кириллице", by_addr["count"] == 2, str(by_addr["count"]))
+
+    page = requests.get(f"{BASE}/log", params={"limit": 1, "offset": 1}, timeout=5).json()
+    check("журнал: пагинация", page["count"] == 3 and len(page["entries"]) == 1,
+          f"count={page['count']}, на странице={len(page['entries'])}")
+
+    bad_time = requests.get(f"{BASE}/log", params={"since": "вчера"}, timeout=5)
+    check("журнал: кривая дата отклонена",
+          bad_time.status_code == 400 and code_of(bad_time) == "invalid_time", bad_time.text)
+
+    stock = requests.get(f"{BASE}/products/{SKU}/stock", timeout=5).json()
+    check("остаток по SKU: две ячейки",
+          stock["total"] == 7 and len(stock["locations"]) == 2, str(stock["total"]))
+    check("остаток по SKU: адреса",
+          [item["address"] for item in stock["locations"]] == ["A-1-1", "A-1-2"])
+
+    missing_stock = requests.get(f"{BASE}/products/NOPE/stock", timeout=5)
+    check("остаток по неизвестному SKU",
+          missing_stock.status_code == 404 and code_of(missing_stock) == "product_not_found",
+          missing_stock.text)
+
     # ---------------------------------------------------------- переполнение при перемещении
     fill = create("place", 96, to="B-1-13")
     confirm(fill["id"])
     check("ячейка B-1-13 заполнена до 96", qty("B-1-13") == 96, str(qty("B-1-13")))
 
-    move_over = create("move", 6, frm="A-1-1", to="B-1-13")
-    response = confirm(move_over["id"])
-    check("перемещение с переполнением отклонено",
-          response.status_code == 409 and code_of(response) == "capacity_exceeded",
-          response.text)
-    check("откат: источник не изменился", qty("A-1-1") == 6, str(qty("A-1-1")))
-    check("откат: цель не изменилась", qty("B-1-13") == 96, str(qty("B-1-13")))
+    move_over = requests.post(
+        f"{BASE}/tasks",
+        json={"type": "move", "from_address": "A-1-1", "to_address": "B-1-13",
+              "sku": SKU, "qty": 6},
+        timeout=5,
+    )
+    check("перемещение с переполнением отклонено при создании",
+          move_over.status_code == 409 and code_of(move_over) == "capacity_exceeded",
+          move_over.text)
+    check("источник не изменился", qty("A-1-1") == 6, str(qty("A-1-1")))
+    check("цель не изменилась", qty("B-1-13") == 96, str(qty("B-1-13")))
+
+    # ---------------------------------------------------------- удаление выполненного
+    log_before = requests.get(f"{BASE}/log", timeout=5).json()["count"]
+    removed_done = requests.delete(f"{BASE}/tasks/{pick['id']}", timeout=5)
+    check("выполненное задание удаляется", removed_done.status_code == 200, removed_done.text)
+    check("удаление выполненного не меняет остатки",
+          qty("A-1-1") == 6 and qty("A-1-2") == 1, f"{qty('A-1-1')} / {qty('A-1-2')}")
+    check("журнал сохранил записи",
+          requests.get(f"{BASE}/log", timeout=5).json()["count"] == log_before,
+          f"было {log_before}")
+    check("удалённого выполненного нет в списке",
+          all(t["id"] != pick["id"]
+              for t in requests.get(f"{BASE}/tasks", timeout=5).json()["tasks"]))
+
+    # ---------------------------------------------------------- сброс
+    token_before = state().get("reset_token")
+    check("в /state есть токен сброса", bool(token_before), str(token_before))
+
+    reset = requests.post(f"{BASE}/reset", timeout=5)
+    reset.raise_for_status()
+    token_after = state().get("reset_token")
+    check("токен сброса изменился после сброса",
+          bool(token_after) and token_after != token_before,
+          f"{token_before} → {token_after}")
+    check("токен вернулся и в ответе /reset",
+          reset.json().get("reset_token") == token_after, reset.text)
+    check("сброс очищает задания и журнал",
+          requests.get(f"{BASE}/tasks", timeout=5).json()["tasks"] == []
+          and requests.get(f"{BASE}/log", timeout=5).json()["count"] == 0)
+    check("после сброса ячейки пусты", qty("A-1-1") == 0 and qty("B-1-13") == 0,
+          f"{qty('A-1-1')} / {qty('B-1-13')}")
 
     print()
     if failures:
