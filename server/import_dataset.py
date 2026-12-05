@@ -81,7 +81,7 @@ def ean13_check(payload12: str) -> str:
 
 def fix_barcode(code: str) -> str:
     code = code.strip()
-    if len(code) != 13 or not code.isdigit():
+    if len(code) != 13 or not code.isascii() or not code.isdecimal():
         raise ValueError(f"не EAN-13: {code!r}")
     return code[:12] + ean13_check(code[:12])
 
@@ -92,18 +92,28 @@ def read(name: str) -> list[dict]:
 
 
 def build() -> dict:
-    locations = read("locations.csv")
-    products = read("products.csv")
-    inventory = read("inventory_initial.csv")
+    return build_from_rows(
+        read("locations.csv"), read("products.csv"), read("inventory_initial.csv")
+    )
 
+
+def _integer(row: dict, key: str, table: str) -> int:
+    try:
+        return int(row[key])
+    except ValueError as exc:
+        raise ValueError(f"{table}, {row['location_id']}: в {key} нужно целое число") from exc
+
+
+def build_from_rows(locations: list[dict], products: list[dict], inventory: list[dict]) -> dict:
+    """Преобразовать строки трёх официальных таблиц по тем же правилам для CLI и API."""
     cells = [
         {
             "address": row["location_id"],
             "zone": row["zone"],
-            "aisle": int(row["aisle"]),
-            "row": int(row["level"]),
-            "col": int(row["rack"]),
-            "capacity": int(row["capacity_units"]),
+            "aisle": _integer(row, "aisle", "locations.csv"),
+            "row": _integer(row, "level", "locations.csv"),
+            "col": _integer(row, "rack", "locations.csv"),
+            "capacity": _integer(row, "capacity_units", "locations.csv"),
             "kind": row["location_type"],
         }
         for row in locations
@@ -112,7 +122,10 @@ def build() -> dict:
     fixed_products, fixes, product_fixes = [], [], []
     for row in products:
         original = row["barcode"].strip()
-        corrected = fix_barcode(original)
+        try:
+            corrected = fix_barcode(original)
+        except ValueError as exc:
+            raise ValueError(f"products.csv, {row['sku']}: {exc}") from exc
         if original != corrected:
             fixes.append((row["sku"], original, corrected))
 
@@ -136,7 +149,7 @@ def build() -> dict:
         {
             "address": row["location_id"],
             "sku": row["sku"],
-            "qty": int(row["quantity"]),
+            "qty": _integer(row, "quantity", "inventory_initial.csv"),
             "lot": row["lot"],
             "updated_at": row["updated_at"],
         }

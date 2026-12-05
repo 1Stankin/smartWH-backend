@@ -1,4 +1,4 @@
-"""Схема БД, подключение и заполнение склада из seed.json."""
+"""Схема БД, подключение и загрузка стартового набора склада."""
 from __future__ import annotations
 
 import json
@@ -100,10 +100,10 @@ def reset() -> None:
     try:
         con.execute("PRAGMA journal_mode = WAL")
         con.executescript(SCHEMA)
-        con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         con.execute("BEGIN IMMEDIATE")
         try:
-            _fill(con)
+            _fill(con, _bundled_seed())
+            con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             con.commit()
         except Exception:
             con.rollback()
@@ -112,23 +112,37 @@ def reset() -> None:
         con.close()
 
 
-def reset_data() -> None:
-    """Очистить данные и залить seed заново, не трогая файл базы.
+def reset_data(dataset: dict | None = None) -> str:
+    """Восстановить стартовый набор или атомарно заменить его новым."""
+    imported_seed = None
+    if dataset is not None:
+        imported_seed = json.dumps(dataset, ensure_ascii=False, separators=(",", ":"))
 
-    Безопасно при работающих запросах: очистка и заливка идут одной транзакцией,
-    а читатели в режиме WAL видят либо старое, либо новое состояние.
-    """
     con = connect()
-    con.execute("BEGIN IMMEDIATE")
     try:
+        con.execute("BEGIN IMMEDIATE")
+        if dataset is not None:
+            con.execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES('imported_seed', ?)",
+                (imported_seed,),
+            )
+        else:
+            saved = con.execute("SELECT value FROM meta WHERE key = 'imported_seed'").fetchone()
+            if saved is not None:
+                dataset = json.loads(saved["value"])
+            else:
+                dataset = _bundled_seed()
+                # У исходного демонабора сохраняем прежнюю нумерацию после сброса.
+                con.execute("DELETE FROM sqlite_sequence WHERE name IN ('tasks', 'log')")
+
         con.execute("DELETE FROM log")
         con.execute("DELETE FROM tasks")
         con.execute("DELETE FROM stock")
         con.execute("DELETE FROM products")
         con.execute("DELETE FROM cells")
-        con.execute("DELETE FROM sqlite_sequence WHERE name IN ('tasks', 'log')")
-        _fill(con)
+        token = _fill(con, dataset)
         con.commit()
+        return token
     except Exception:
         con.rollback()
         raise
@@ -154,19 +168,19 @@ def ensure() -> None:
         reset()
 
 
-def _fill(con: sqlite3.Connection) -> None:
+def _bundled_seed() -> dict:
+    return json.loads(SEED_PATH.read_text(encoding="utf-8"))
+
+
+def _fill(con: sqlite3.Connection, dataset: dict) -> str:
     """Залить seed и обновить метки внутри уже открытой транзакции."""
-    _insert_seed(con)
-    _set_reset_token(con)
+    _insert_seed(con, dataset)
     bump_version(con)
-
-
-def _set_reset_token(con: sqlite3.Connection) -> None:
-    """Токен, который меняется при каждом сбросе: клиенты по нему сбрасывают кэш."""
     token = datetime.now(UTC).isoformat(timespec="microseconds")
     con.execute(
         "INSERT OR REPLACE INTO meta(key, value) VALUES('reset_token', ?)", (token,)
     )
+    return token
 
 
 def reset_token(con: sqlite3.Connection) -> str:
@@ -187,10 +201,8 @@ def bump_version(con: sqlite3.Connection) -> None:
     )
 
 
-def _insert_seed(con: sqlite3.Connection) -> None:
+def _insert_seed(con: sqlite3.Connection, data: dict) -> None:
     """Вставка seed внутри уже открытой транзакции."""
-    data = json.loads(SEED_PATH.read_text(encoding="utf-8"))
-
     for cell in data["cells"]:
         con.execute(
             """INSERT INTO cells(address, zone, aisle, row, col, capacity, kind)
@@ -218,7 +230,7 @@ def _insert_seed(con: sqlite3.Connection) -> None:
             ),
         )
     for item in data["stock"]:
-        con.execute(
+        cursor = con.execute(
             """INSERT INTO stock(cell_id, product_id, qty, lot, updated_at)
                SELECT c.id, p.id, ?, ?, ?
                FROM cells c, products p
@@ -231,3 +243,5 @@ def _insert_seed(con: sqlite3.Connection) -> None:
                 item["sku"],
             ),
         )
+        if cursor.rowcount != 1:
+            raise ValueError(f"В остатках неизвестный адрес или SKU: {item['address']}, {item['sku']}")

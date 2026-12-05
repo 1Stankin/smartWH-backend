@@ -12,14 +12,16 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 import db
 from addresses import normalize
+from dataset_upload import MAX_DATASET_BYTES, CsvDataset, DatasetSeed, parse_dataset
 
 VERSION = "1.0.0"
 
@@ -102,6 +104,20 @@ class ScanIn(BaseModel):
 
     scanned_code: str | None = None
     scanned_address: str | None = None
+
+
+class DatasetImportResult(BaseModel):
+    ok: Literal[True]
+    cells: int
+    products: int
+    stock_rows: int
+    units: int
+    reset_token: str
+
+
+class DatasetImportError(BaseModel):
+    code: str
+    detail: str
 
 
 # ---------------------------------------------------------------- помощники
@@ -387,6 +403,7 @@ def state(request: Request, rows: bool = True):
     """
     con = db.connect()
     try:
+        con.execute("BEGIN")
         token = db.reset_token(con)
         version = db.state_version(con)
         etag = f'W/"{token}-{version}"'
@@ -410,6 +427,7 @@ def state(request: Request, rows: bool = True):
 def cell_stock(address: str):
     con = db.connect()
     try:
+        con.execute("BEGIN")
         return cell_payload(con, address)
     finally:
         con.close()
@@ -473,6 +491,7 @@ def product_by_code(code: str):
 def product_stock(sku: str):
     con = db.connect()
     try:
+        con.execute("BEGIN")
         product = con.execute(
             "SELECT * FROM products WHERE sku = ?", (sku.strip(),)
         ).fetchone()
@@ -507,6 +526,7 @@ def placement_suggest(sku: str, qty: int = Query(default=1, ge=1, le=100_000)):
     sku = sku.strip()
     con = db.connect()
     try:
+        con.execute("BEGIN")
         product = con.execute(
             "SELECT id, sku, name FROM products WHERE sku = ?", (sku,)
         ).fetchone()
@@ -618,8 +638,9 @@ def create_task(body: TaskIn):
         )
         task_id = cursor.lastrowid
         db.bump_version(con)
+        task = task_payload(con, task_id)
         con.commit()
-        return task_payload(con, task_id)
+        return task
     except ApiError:
         con.rollback()
         raise
@@ -668,6 +689,7 @@ def scan_task(task_id: int, body: ScanIn | None = None):
 
     con = db.connect()
     try:
+        con.execute("BEGIN")
         task = task_row(con, task_id)
         if task["status"] == "done":
             return already_done(task_id)
@@ -826,6 +848,7 @@ def confirm_task(task_id: int, body: ConfirmIn | None = None):
                 stamp,
             ),
         )
+        cells = [cell_payload(con, address) for address in expected]
         con.commit()
 
         return {
@@ -834,7 +857,7 @@ def confirm_task(task_id: int, body: ConfirmIn | None = None):
             "type": task["type"],
             "moved": qty,
             "product": product["name"],
-            "cells": [cell_payload(con, address) for address in expected],
+            "cells": cells,
         }
     except ApiError:
         con.rollback()
@@ -881,6 +904,7 @@ def read_log(
 
     con = db.connect()
     try:
+        con.execute("BEGIN")
         total = con.execute(
             "SELECT COUNT(*) AS n FROM log" + where, tuple(params)
         ).fetchone()["n"]
@@ -898,18 +922,65 @@ def read_log(
         con.close()
 
 
-# ---------------------------------------------------------------- демо
+# ---------------------------------------------------------------- стартовый набор
+
+
+def _import_dataset(payload: bytes, media_type: str) -> DatasetImportResult:
+    try:
+        dataset = parse_dataset(payload, media_type)
+    except ValueError as exc:
+        raise ApiError(422, "invalid_dataset", str(exc)) from exc
+
+    return DatasetImportResult(
+        ok=True,
+        cells=len(dataset["cells"]),
+        products=len(dataset["products"]),
+        stock_rows=len(dataset["stock"]),
+        units=sum(row["qty"] for row in dataset["stock"]),
+        reset_token=db.reset_data(dataset),
+    )
+
+
+@app.post(
+    "/dataset/import",
+    response_model=DatasetImportResult,
+    responses={
+        413: {"model": DatasetImportError, "description": "dataset_too_large"},
+        415: {"model": DatasetImportError, "description": "unsupported_format"},
+        422: {"model": DatasetImportError, "description": "invalid_dataset"},
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {
+                    "schema": TypeAdapter(DatasetSeed | CsvDataset).json_schema(
+                        ref_template="#/paths/~1dataset~1import/post/requestBody/content/application~1json/schema/$defs/{model}"
+                    )
+                },
+                "application/zip": {"schema": {"type": "string", "format": "binary"}},
+            },
+        }
+    },
+)
+async def import_dataset(request: Request):
+    """Заменить склад и его стартовый набор. Текущие задания и журнал очищаются."""
+    media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if media_type not in ("application/json", "application/zip"):
+        raise ApiError(415, "unsupported_format", "Выберите JSON или ZIP-архив с CSV")
+
+    payload = bytearray()
+    async for chunk in request.stream():
+        if len(payload) + len(chunk) > MAX_DATASET_BYTES:
+            raise ApiError(413, "dataset_too_large", "Размер загружаемого набора превышает 16 МиБ")
+        payload.extend(chunk)
+    return await run_in_threadpool(_import_dataset, bytes(payload), media_type)
 
 
 @app.post("/reset")
 def reset():
-    db.reset_data()
-    con = db.connect()
-    try:
-        return {
-            "ok": True,
-            "reset_token": db.reset_token(con),
-            "message": "Склад сброшен к стартовым данным",
-        }
-    finally:
-        con.close()
+    return {
+        "ok": True,
+        "reset_token": db.reset_data(),
+        "message": "Склад сброшен к стартовым данным",
+    }
