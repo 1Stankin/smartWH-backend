@@ -105,21 +105,7 @@ def main() -> int:
     print(f"  <- {cancelled}")
     print("  в очереди кладовщика остались только новые задания")
 
-    section("Шаг 5. Голосовой запрос")
-    text = "остатки в ячейке а 1 1"
-    print(f'  POST /voice/resolve {{"text": "{text}"}}')
-    answer = requests.post(f"{BASE}/voice/resolve", json={"text": text}, timeout=5).json()
-    print(f"  <- распознано: {answer['address']} | всего: {answer['total']}")
-    for row in answer["rows"]:
-        print(f"     {row['name']} — {row['qty']} {row['unit']}")
-    print(f"  голосом: «{answer['speak']}»")
-
-    print('\n  второй запрос: "где лежит вода"')
-    where = requests.post(f"{BASE}/voice/resolve", json={"text": "где лежит вода"}, timeout=5).json()
-    print(f"  <- интент: {where['intent']}, ячейки: {where.get('locations')}")
-    print(f"  голосом: «{where['speak']}»")
-
-    section("Шаг 6. Журнал операций")
+    section("Шаг 5. Журнал операций")
     entries = requests.get(f"{BASE}/log", timeout=5).json()["entries"]
     for entry in reversed(entries):
         route = f"{entry['from_address'] or '—'} -> {entry['to_address'] or '—'}"

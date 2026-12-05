@@ -8,24 +8,22 @@
 """
 from __future__ import annotations
 
-import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 import db
 from addresses import normalize
-from voice import parse_address, search_query
 
 app = FastAPI(
     title="WMS HIH 2026",
     version="1.0.0",
-    description="Прототип WMS с адресным хранением: задания, остатки, журнал, голос.",
+    description="Прототип WMS с адресным хранением: задания, остатки, журнал.",
 )
 
 db.ensure()
@@ -76,6 +74,8 @@ async def validation_error_handler(_: Request, exc: RequestValidationError) -> J
 
 
 class TaskIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     type: Literal["place", "move", "pick"]
     from_address: str | None = None
     to_address: str | None = None
@@ -84,20 +84,27 @@ class TaskIn(BaseModel):
 
 
 class ConfirmIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     scanned_code: str | None = None
     scanned_address: str | None = None
     actual_qty: int | None = Field(default=None, gt=0, le=100_000)
 
 
-class VoiceIn(BaseModel):
-    text: str = Field(min_length=1, max_length=500)
+class ScanIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scanned_code: str | None = None
+    scanned_address: str | None = None
+
+
 
 
 # ---------------------------------------------------------------- помощники
 
 
 def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def cell_row(con, address: str):
@@ -206,6 +213,21 @@ def add_stock(con, address: str, product_id: int, delta: int) -> None:
             409, "insufficient_stock", f"Недостаточно остатка: доступно {available}"
         )
 
+    capacity = cell["capacity"] or 0
+    if delta > 0 and capacity:
+        others = con.execute(
+            "SELECT COALESCE(SUM(qty), 0) AS total FROM stock "
+            "WHERE cell_id = ? AND product_id <> ?",
+            (cell["id"], product_id),
+        ).fetchone()["total"]
+        free = capacity - others - available
+        if delta > free:
+            raise ApiError(
+                409,
+                "capacity_exceeded",
+                f"Не хватает места в ячейке {cell['address']}: свободно {max(free, 0)} единиц",
+            )
+
     if current:
         con.execute(
             "UPDATE stock SET qty = ?, updated_at = ? WHERE cell_id = ? AND product_id = ?",
@@ -228,26 +250,6 @@ def task_payload(con, task_id: int) -> dict:
     return data
 
 
-def find_product_by_text(rows: list, phrase: str):
-    """Ищет товар по фразе: сначала подстрокой целиком, потом по словам."""
-    needle = phrase.lower().strip()
-    if not needle:
-        return None
-
-    for product in rows:
-        if needle in product["name"].lower():
-            return product
-
-    words = sorted(
-        (w for w in re.findall(r"[а-яa-z0-9]+", needle) if len(w) >= 4),
-        key=len,
-        reverse=True,
-    )
-    for word in words:
-        for product in rows:
-            if word in product["name"].lower():
-                return product
-    return None
 
 
 # ---------------------------------------------------------------- служебное
@@ -289,7 +291,7 @@ def cell_stock(address: str):
 
 @app.get("/products")
 def products(
-    q: str = "",
+    q: str = Query(default="", max_length=100),
     in_stock: bool | None = None,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
@@ -339,10 +341,7 @@ def product_by_code(code: str):
 
 
 @app.get("/placement/suggest")
-def placement_suggest(sku: str, qty: int = 1):
-    if qty < 1:
-        raise ApiError(400, "invalid_quantity", "Количество должно быть положительным")
-
+def placement_suggest(sku: str, qty: int = Query(default=1, ge=1, le=100_000)):
     con = db.connect()
     try:
         product = con.execute(
@@ -401,18 +400,31 @@ def placement_suggest(sku: str, qty: int = 1):
 
 @app.post("/tasks", status_code=201)
 def create_task(body: TaskIn):
-    required = {
-        "place": ["to_address"],
-        "pick": ["from_address"],
-        "move": ["from_address", "to_address"],
-    }[body.type]
+    from_address = normalize(body.from_address) if body.from_address else None
+    to_address = normalize(body.to_address) if body.to_address else None
 
-    for field in required:
-        if not getattr(body, field):
+    if body.type == "place":
+        if from_address:
             raise ApiError(
-                400,
-                "missing_address",
-                f"Для операции «{TYPE_LABELS[body.type]}» нужно поле {field}",
+                400, "invalid_address", "Для размещения указывается только to_address"
+            )
+        if not to_address:
+            raise ApiError(400, "missing_address", "Для размещения нужен to_address")
+    elif body.type == "pick":
+        if to_address:
+            raise ApiError(
+                400, "invalid_address", "Для отбора указывается только from_address"
+            )
+        if not from_address:
+            raise ApiError(400, "missing_address", "Для отбора нужен from_address")
+    else:
+        if not from_address or not to_address:
+            raise ApiError(
+                400, "missing_address", "Для перемещения нужны from_address и to_address"
+            )
+        if from_address == to_address:
+            raise ApiError(
+                400, "same_address", "Источник и цель перемещения совпадают"
             )
 
     con = db.connect()
@@ -423,9 +435,6 @@ def create_task(body: TaskIn):
         ).fetchone()
         if product is None:
             raise ApiError(404, "product_not_found", f"Товар {body.sku} не найден")
-
-        from_address = normalize(body.from_address) if body.from_address else None
-        to_address = normalize(body.to_address) if body.to_address else None
 
         for address in (from_address, to_address):
             if address:
@@ -447,7 +456,10 @@ def create_task(body: TaskIn):
 
 
 @app.get("/tasks")
-def list_tasks(status: str | None = None, type: str | None = None):
+def list_tasks(
+    status: Literal["new", "done", "cancelled"] | None = None,
+    type: Literal["place", "move", "pick"] | None = None,
+):
     con = db.connect()
     try:
         query = TASK_SELECT
@@ -478,6 +490,76 @@ def get_task(task_id: int):
     con = db.connect()
     try:
         return task_payload(con, task_id)
+    finally:
+        con.close()
+
+
+@app.post("/tasks/{task_id}/scan")
+def scan_task(task_id: int, body: ScanIn | None = None):
+    """Проверка отсканированного кода и адреса без изменения остатков."""
+    body = body or ScanIn()
+
+    con = db.connect()
+    try:
+        task = con.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if task is None:
+            raise ApiError(404, "task_not_found", "Задание не найдено")
+        if task["status"] == "done":
+            return {
+                "ok": False,
+                "code": "already_done",
+                "message": "Задание уже выполнено",
+                "task": task_id,
+            }
+        if task["status"] == "cancelled":
+            raise ApiError(409, "task_cancelled", "Задание отменено")
+
+        if not body.scanned_code and not body.scanned_address:
+            raise ApiError(400, "scan_empty", "Нужен код товара или адрес ячейки")
+
+        expected = [a for a in (task["from_address"], task["to_address"]) if a]
+
+        product = con.execute(
+            "SELECT * FROM products WHERE id = ?", (task["product_id"],)
+        ).fetchone()
+
+        scanned_address = None
+        if body.scanned_address:
+            scanned_address = normalize(body.scanned_address)
+            if scanned_address not in expected:
+                raise ApiError(
+                    409,
+                    "wrong_address",
+                    f"Это другая ячейка: {scanned_address}. Ожидалась {', '.join(expected)}",
+                )
+
+        if body.scanned_code:
+            scanned = con.execute(
+                "SELECT * FROM products WHERE barcode = ?", (body.scanned_code.strip(),)
+            ).fetchone()
+            if scanned is None:
+                raise ApiError(
+                    409, "unknown_code", f"Неизвестный код: {body.scanned_code}"
+                )
+            if scanned["id"] != product["id"]:
+                raise ApiError(
+                    409, "wrong_product", f"Это другой товар: {scanned['name']}"
+                )
+
+        return {
+            "ok": True,
+            "task": task_id,
+            "match": True,
+            "product": {
+                "sku": product["sku"],
+                "name": product["name"],
+                "barcode": product["barcode"],
+                "unit": product["unit"],
+                "category": product["category"],
+            },
+            "expected_addresses": expected,
+            "scanned_address": scanned_address,
+        }
     finally:
         con.close()
 
@@ -546,10 +628,8 @@ def confirm_task(task_id: int, body: ConfirmIn | None = None):
                     f"Это другая ячейка: {scanned_address}. Ожидалась {', '.join(expected)}",
                 )
 
-        # подбор товара по коду
-        if task["type"] == "pick":
-            if not body.scanned_code:
-                raise ApiError(400, "code_required", "Нужен отсканированный код товара")
+        # сверка кода: обязательна для отбора, проверяется всегда, если передана
+        if body.scanned_code:
             scanned = con.execute(
                 "SELECT * FROM products WHERE barcode = ?", (body.scanned_code.strip(),)
             ).fetchone()
@@ -561,8 +641,16 @@ def confirm_task(task_id: int, body: ConfirmIn | None = None):
                 raise ApiError(
                     409, "wrong_product", f"Это другой товар: {scanned['name']}"
                 )
+        elif task["type"] == "pick":
+            raise ApiError(400, "code_required", "Нужен отсканированный код товара")
 
         qty = body.actual_qty if body.actual_qty is not None else task["qty"]
+        if qty > task["qty"]:
+            raise ApiError(
+                409,
+                "quantity_exceeded",
+                f"Фактическое количество больше плана: план {task['qty']}",
+            )
 
         if task["type"] == "place":
             add_stock(con, task["to_address"], product["id"], qty)
@@ -610,110 +698,15 @@ def confirm_task(task_id: int, body: ConfirmIn | None = None):
 
 
 @app.get("/log")
-def read_log(limit: int = 100):
+def read_log(limit: int = Query(default=100, ge=1, le=1000)):
     con = db.connect()
     try:
-        limit = max(1, min(limit, 1000))
         rows = con.execute(
             "SELECT * FROM log ORDER BY id DESC LIMIT ?", (limit,)
         ).fetchall()
         return {"entries": [dict(r) for r in rows]}
     finally:
         con.close()
-
-
-# ---------------------------------------------------------------- голос
-
-
-@app.post("/voice/resolve")
-def voice_resolve(body: VoiceIn):
-    text = body.text.strip()
-    address = parse_address(text)
-
-    if address:
-        address = normalize(address)
-        con = db.connect()
-        try:
-            cell = con.execute(
-                "SELECT id FROM cells WHERE address = ?", (address,)
-            ).fetchone()
-            if cell is None:
-                return {
-                    "intent": "stock",
-                    "recognized_text": text,
-                    "address": address,
-                    "total": 0,
-                    "rows": [],
-                    "speak": f"Ячейка {address} не найдена",
-                }
-            rows = products_in_cell(con, cell["id"])
-        finally:
-            con.close()
-
-        total = sum(row["qty"] for row in rows)
-        if not rows:
-            speak = f"Ячейка {address} пуста"
-        elif len(rows) == 1:
-            speak = f"В ячейке {address}: {rows[0]['name']}, {rows[0]['qty']} единиц"
-        else:
-            parts = "; ".join(f"{row['name']}, {row['qty']}" for row in rows)
-            speak = f"В ячейке {address}: {parts}"
-
-        return {
-            "intent": "stock",
-            "recognized_text": text,
-            "address": address,
-            "total": total,
-            "rows": rows,
-            "speak": speak,
-        }
-
-    # второго адреса нет — пробуем понять, о каком товаре речь
-    query = search_query(text)
-    con = db.connect()
-    try:
-        catalog = con.execute("SELECT id, sku, name FROM products").fetchall()
-        product = find_product_by_text(catalog, query)
-        if product is None:
-            return {
-                "intent": "unknown",
-                "recognized_text": text,
-                "address": None,
-                "total": 0,
-                "rows": [],
-                "speak": "Не удалось распознать адрес ячейки или название товара",
-            }
-
-        places = con.execute(
-            """SELECT c.address, s.qty
-               FROM stock s JOIN cells c ON c.id = s.cell_id
-               WHERE s.product_id = ? AND s.qty > 0
-               ORDER BY c.address""",
-            (product["id"],),
-        ).fetchall()
-    finally:
-        con.close()
-
-    locations = [{"address": row["address"], "qty": row["qty"]} for row in places]
-    total = sum(item["qty"] for item in locations)
-
-    if locations:
-        parts = "; ".join(f"{item['address']}, {item['qty']} единиц" for item in locations)
-        speak = f"{product['name']} лежит: {parts}"
-    else:
-        speak = f"{product['name']} на складе отсутствует"
-
-    return {
-        "intent": "where",
-        "recognized_text": text,
-        "address": None,
-        "sku": product["sku"],
-        "product": product["name"],
-        "total": total,
-        "rows": [],
-        "locations": locations,
-        "speak": speak,
-    }
 
 
 # ---------------------------------------------------------------- демо

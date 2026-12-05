@@ -73,8 +73,15 @@ def confirm(task_id: int, code: str | None = None, address: str | None = None,
     return requests.post(f"{BASE}/tasks/{task_id}/confirm", json=payload, timeout=5)
 
 
-def voice(text: str) -> dict:
-    return requests.post(f"{BASE}/voice/resolve", json={"text": text}, timeout=5).json()
+
+
+def scan(task_id: int, code: str | None = None, address: str | None = None):
+    payload: dict = {}
+    if code is not None:
+        payload["scanned_code"] = code
+    if address is not None:
+        payload["scanned_address"] = address
+    return requests.post(f"{BASE}/tasks/{task_id}/scan", json=payload, timeout=5)
 
 
 def code_of(response) -> str:
@@ -105,7 +112,69 @@ def main() -> int:
     check("перемещение: 6 / 4", qty("A-1-1") == 6 and qty("A-1-2") == 4,
           f"{qty('A-1-1')} / {qty('A-1-2')}")
 
+    # Логические ограничения при создании задания
+    response = requests.post(
+        f"{BASE}/tasks",
+        json={"type": "move", "from_address": "A-1-1", "to_address": "A-1-1",
+              "sku": SKU, "qty": 1},
+        timeout=5,
+    )
+    check("перемещение в ту же ячейку запрещено",
+          response.status_code == 400 and code_of(response) == "same_address", response.text)
+
+    response = requests.post(
+        f"{BASE}/tasks",
+        json={"type": "place", "from_address": "A-1-1", "to_address": "A-1-1",
+              "sku": SKU, "qty": 1},
+        timeout=5,
+    )
+    check("лишний адрес в размещении отклонён",
+          response.status_code == 400 and code_of(response) == "invalid_address", response.text)
+
+    response = requests.post(
+        f"{BASE}/tasks",
+        json={"type": "place", "to_address": "A-1-1", "sku": SKU, "qty": 1, "foo": "bar"},
+        timeout=5,
+    )
+    check("лишнее поле в задании отклонено",
+          response.status_code == 422 and code_of(response) == "validation_error", response.text)
+
+    # код проверяется и при размещении, если передан
+    place_with_code = create("place", 1, to="B-1-1")
+    response = requests.post(
+        f"{BASE}/tasks/{place_with_code['id']}/confirm",
+        json={"scanned_code": other},
+        timeout=5,
+    )
+    check("размещение с чужим кодом отклонено",
+          response.status_code == 409 and code_of(response) == "wrong_product", response.text)
+
     pick = create("pick", 3, frm="A-1-2")
+
+    # Проверка скана до подтверждения — ничего не меняет
+    ok_scan = scan(pick["id"], code=right, address="A-1-2")
+    check("скан: товар и адрес совпали",
+          ok_scan.status_code == 200 and ok_scan.json().get("match") is True, ok_scan.text)
+
+    bad_scan = scan(pick["id"], code=other)
+    check("скан: чужой товар отклонён",
+          bad_scan.status_code == 409 and code_of(bad_scan) == "wrong_product", bad_scan.text)
+
+    unknown_scan = scan(pick["id"], code=UNKNOWN_CODE)
+    check("скан: неизвестный код отклонён",
+          unknown_scan.status_code == 409 and code_of(unknown_scan) == "unknown_code",
+          unknown_scan.text)
+
+    addr_scan = scan(pick["id"], address="A-1-1")
+    check("скан: чужая ячейка отклонена",
+          addr_scan.status_code == 409 and code_of(addr_scan) == "wrong_address", addr_scan.text)
+
+    empty_scan = scan(pick["id"])
+    check("скан: пустой запрос отклонён",
+          empty_scan.status_code == 400 and code_of(empty_scan) == "scan_empty", empty_scan.text)
+
+    check("скан не изменил остатки", qty("A-1-1") == 6 and qty("A-1-2") == 4,
+          f"{qty('A-1-1')} / {qty('A-1-2')}")
 
     response = confirm(pick["id"], code=other)
     check("TC-02 чужой код отклонён", response.status_code == 409
@@ -127,6 +196,14 @@ def main() -> int:
     check("после отбора: 6 / 1", qty("A-1-1") == 6 and qty("A-1-2") == 1,
           f"{qty('A-1-1')} / {qty('A-1-2')}")
 
+    extra = create("pick", 1, frm="A-1-2")
+    exceeded = confirm(extra["id"], code=right, actual=5)
+    check("факт больше плана отклонён",
+          exceeded.status_code == 409 and code_of(exceeded) == "quantity_exceeded",
+          exceeded.text)
+    check("остатки после отказа не изменились",
+          qty("A-1-1") == 6 and qty("A-1-2") == 1, f"{qty('A-1-1')} / {qty('A-1-2')}")
+
     body = response.json()
     check("ответ confirm содержит состояние ячеек",
           isinstance(body.get("cells"), list) and len(body["cells"]) >= 1,
@@ -134,28 +211,10 @@ def main() -> int:
 
     # ---------------------------------------------------------- синхронизация
     cell = requests.get(f"{BASE}/cells/A-1-1/stock", timeout=5).json()
-    answer = voice("остатки в ячейке а 1 1")
-    check("TC-06 /state = /cells = голос",
-          qty("A-1-1") == cell["total"] == answer["total"] == 6,
-          f"state={qty('A-1-1')}, cell={cell['total']}, voice={answer['total']}")
-    check("TC-06 адрес распознан", answer["address"] == "A-1-1", answer["speak"])
-
-    # ---------------------------------------------------------- голос
-    where = voice("где лежит вода")
-    check("голос: интент «где лежит»", where.get("intent") == "where"
-          and where.get("sku") == SKU, str(where.get("speak")))
-    check("голос: найдена ячейка A-1-1",
-          any(loc["address"] == "A-1-1" and loc["qty"] == 6 for loc in where.get("locations", [])),
-          str(where.get("locations")))
-
-    noise = voice("привет")
-    check("голос: мусор не распознан", noise.get("intent") == "unknown"
-          and noise.get("address") is None, noise.get("speak"))
-
-    missing = voice("остатки в ячейке А-9-9")
-    check("голос: неизвестная ячейка", missing.get("intent") == "stock"
-          and missing.get("address") == "A-9-9" and missing.get("rows") == [],
-          missing.get("speak"))
+    check("TC-06 /state = /cells",
+          qty("A-1-1") == cell["total"] == 6,
+          f"state={qty('A-1-1')}, cell={cell['total']}")
+    check("TC-06 адрес в ответе", cell["address"] == "A-1-1")
 
     # ---------------------------------------------------------- подсказки размещения
     suggest = requests.get(f"{BASE}/placement/suggest",
@@ -174,6 +233,13 @@ def main() -> int:
     check("TC-04 отбор сверх остатка отклонён", response.status_code == 409
           and code_of(response) == "insufficient_stock", response.text)
     check("TC-04 остаток остался 1", qty("A-1-2") == 1, str(qty("A-1-2")))
+
+    # переполнение вместимости
+    overflow = create("place", 500, to="B-1-13")
+    response = confirm(overflow["id"])
+    check("переполнение ячейки отклонено", response.status_code == 409
+          and code_of(response) == "capacity_exceeded", response.text)
+    check("остаток в B-1-13 не появился", qty("B-1-13") == 0, str(qty("B-1-13")))
 
     cancel = requests.post(f"{BASE}/tasks/{over['id']}/cancel", timeout=5)
     check("задание отменяется", cancel.status_code == 200
@@ -213,6 +279,16 @@ def main() -> int:
     check("в /state есть процент заполнения",
           all("fill_percent" in cell for cell in cells), "fill_percent")
 
+    spaced = requests.get(f"{BASE}/cells/ A - 1 - 1 /stock", timeout=5)
+    check("адрес с пробелами нормализуется",
+          spaced.status_code == 200 and spaced.json()["address"] == "A-1-1", spaced.text)
+
+    bad_filter = requests.get(f"{BASE}/tasks", params={"status": "weird"}, timeout=5)
+    check("неизвестный статус отклонён", bad_filter.status_code == 422, bad_filter.text)
+
+    bad_log = requests.get(f"{BASE}/log", params={"limit": 0}, timeout=5)
+    check("limit=0 в журнале отклонён", bad_log.status_code == 422, bad_log.text)
+
     invalid = requests.post(f"{BASE}/tasks",
                             json={"type": "place", "to_address": "A-1-1", "sku": SKU, "qty": 0},
                             timeout=5)
@@ -221,6 +297,19 @@ def main() -> int:
 
     entries = requests.get(f"{BASE}/log", timeout=5).json()["entries"]
     check("журнал: три успешные операции", len(entries) == 3, f"записей: {len(entries)}")
+
+    # ---------------------------------------------------------- переполнение при перемещении
+    fill = create("place", 96, to="B-1-13")
+    confirm(fill["id"])
+    check("ячейка B-1-13 заполнена до 96", qty("B-1-13") == 96, str(qty("B-1-13")))
+
+    move_over = create("move", 6, frm="A-1-1", to="B-1-13")
+    response = confirm(move_over["id"])
+    check("перемещение с переполнением отклонено",
+          response.status_code == 409 and code_of(response) == "capacity_exceeded",
+          response.text)
+    check("откат: источник не изменился", qty("A-1-1") == 6, str(qty("A-1-1")))
+    check("откат: цель не изменилась", qty("B-1-13") == 96, str(qty("B-1-13")))
 
     print()
     if failures:
