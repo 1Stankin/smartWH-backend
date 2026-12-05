@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -19,7 +19,9 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+import auth
 import db
+from errors import ApiError
 from addresses import normalize
 from dataset_upload import MAX_DATASET_BYTES, CsvDataset, DatasetSeed, parse_dataset
 
@@ -35,6 +37,7 @@ app = FastAPI(
 app.add_middleware(GZipMiddleware, minimum_size=800)
 
 db.ensure()
+app.include_router(auth.router)
 
 TYPE_LABELS = {"place": "Размещение", "move": "Перемещение", "pick": "Отбор"}
 
@@ -50,14 +53,6 @@ TASK_SELECT = """
 # ---------------------------------------------------------------- ошибки
 
 
-class ApiError(HTTPException):
-    """HTTP-ошибка с машиночитаемым кодом: клиенту не нужно разбирать текст."""
-
-    def __init__(self, status_code: int, code: str, message: str):
-        super().__init__(status_code=status_code, detail=message)
-        self.code = code
-
-
 @app.exception_handler(ApiError)
 async def api_error_handler(_: Request, exc: ApiError) -> JSONResponse:
     return JSONResponse(
@@ -67,13 +62,17 @@ async def api_error_handler(_: Request, exc: ApiError) -> JSONResponse:
 
 
 @app.exception_handler(RequestValidationError)
-async def validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    # Pydantic включает исходные значения в errors(), в том числе пароли и коды.
+    errors = exc.errors()
+    if request.url.path.endswith(("/auth/register", "/auth/login")):
+        errors = [{"loc": error["loc"], "type": error["type"]} for error in errors]
     return JSONResponse(
         status_code=422,
         content={
             "detail": "Некорректные данные запроса",
             "code": "validation_error",
-            "errors": jsonable_encoder(exc.errors()),
+            "errors": jsonable_encoder(errors),
         },
     )
 
@@ -585,7 +584,7 @@ def placement_suggest(sku: str, qty: int = Query(default=1, ge=1, le=100_000)):
 # ---------------------------------------------------------------- задания
 
 
-@app.post("/tasks", status_code=201)
+@app.post("/tasks", status_code=201, dependencies=[Depends(auth.warehouse_admin)])
 def create_task(body: TaskIn):
     sku = body.sku.strip()
     from_address = normalize(body.from_address) if body.from_address else None
@@ -722,7 +721,7 @@ def scan_task(task_id: int, body: ScanIn | None = None):
         con.close()
 
 
-@app.post("/tasks/{task_id}/cancel")
+@app.post("/tasks/{task_id}/cancel", dependencies=[Depends(auth.warehouse_admin)])
 def cancel_task(task_id: int):
     con = db.connect()
     con.execute("BEGIN IMMEDIATE")
@@ -748,7 +747,7 @@ def cancel_task(task_id: int):
         con.close()
 
 
-@app.delete("/tasks/{task_id}")
+@app.delete("/tasks/{task_id}", dependencies=[Depends(auth.warehouse_admin)])
 def delete_task(task_id: int):
     """Удалить задание из списка.
 
@@ -784,7 +783,7 @@ def delete_task(task_id: int):
 
 
 @app.post("/tasks/{task_id}/confirm")
-def confirm_task(task_id: int, body: ConfirmIn | None = None):
+def confirm_task(task_id: int, body: ConfirmIn | None = None, user=Depends(auth.session_user)):
     body = body or ConfirmIn()
     con = db.connect()
     con.execute("BEGIN IMMEDIATE")
@@ -834,8 +833,8 @@ def confirm_task(task_id: int, body: ConfirmIn | None = None):
         db.bump_version(con)
         con.execute(
             """INSERT INTO log(task_id, type, from_address, to_address,
-                               sku, product_name, unit, qty, ts)
-               VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                               sku, product_name, unit, qty, ts, employee_id)
+               VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 task_id,
                 task["type"],
@@ -846,6 +845,7 @@ def confirm_task(task_id: int, body: ConfirmIn | None = None):
                 product["unit"],
                 qty,
                 stamp,
+                user["id"] if user else None,
             ),
         )
         cells = [cell_payload(con, address) for address in expected]
@@ -875,6 +875,7 @@ def read_log(
     address: str | None = None,
     since: str | None = None,
     before: str | None = None,
+    user=Depends(auth.session_user),
 ):
     conditions: list[str] = []
     params: list = []
@@ -909,12 +910,17 @@ def read_log(
             "SELECT COUNT(*) AS n FROM log" + where, tuple(params)
         ).fetchone()["n"]
         rows = con.execute(
-            "SELECT * FROM log" + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
+            """SELECT log.*, users.name AS employee_name FROM log
+               LEFT JOIN users ON users.id = log.employee_id"""
+            + where + " ORDER BY log.id DESC LIMIT ? OFFSET ?",
             (*params, limit, offset),
         ).fetchall()
         entries = []
         for row in rows:
             entry = dict(row)
+            if user is None:
+                entry["employee_id"] = None
+                entry["employee_name"] = None
             entry["type_label"] = TYPE_LABELS[entry["type"]]
             entries.append(entry)
         return {"count": total, "entries": entries}
@@ -943,6 +949,7 @@ def _import_dataset(payload: bytes, media_type: str) -> DatasetImportResult:
 
 @app.post(
     "/dataset/import",
+    dependencies=[Depends(auth.warehouse_admin)],
     response_model=DatasetImportResult,
     responses={
         413: {"model": DatasetImportError, "description": "dataset_too_large"},
@@ -977,7 +984,7 @@ async def import_dataset(request: Request):
     return await run_in_threadpool(_import_dataset, bytes(payload), media_type)
 
 
-@app.post("/reset")
+@app.post("/reset", dependencies=[Depends(auth.warehouse_admin)])
 def reset():
     return {
         "ok": True,

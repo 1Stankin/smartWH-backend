@@ -11,7 +11,7 @@ BASE = pathlib.Path(__file__).resolve().parent
 DB_PATH = pathlib.Path(os.environ.get("WMS_DB") or BASE / "wms.db")
 SEED_PATH = BASE / "seed.json"
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cells (
@@ -89,27 +89,27 @@ def connect() -> sqlite3.Connection:
     return con
 
 
-def reset() -> None:
-    """Пересоздать базу с нуля. Вызывается только при старте."""
-    for suffix in ("", "-wal", "-shm"):
-        path = pathlib.Path(str(DB_PATH) + suffix)
-        if path.exists():
-            path.unlink()
-
-    con = connect()
-    try:
-        con.execute("PRAGMA journal_mode = WAL")
-        con.executescript(SCHEMA)
-        con.execute("BEGIN IMMEDIATE")
-        try:
-            _fill(con, _bundled_seed())
-            con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-            con.commit()
-        except Exception:
-            con.rollback()
-            raise
-    finally:
-        con.close()
+# Выполняется после создания исходной схемы или при обновлении существующей БД v5.
+ACCOUNT_SCHEMA = """
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY,
+    login TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('admin', 'employee'))
+);
+CREATE TABLE sessions (
+    token_hash BLOB PRIMARY KEY NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    expires_at INTEGER NOT NULL
+);
+CREATE TABLE employee_invitations (
+    code_hash BLOB PRIMARY KEY NOT NULL,
+    created_by INTEGER NOT NULL REFERENCES users(id),
+    expires_at INTEGER NOT NULL
+);
+ALTER TABLE log ADD COLUMN employee_id INTEGER REFERENCES users(id);
+"""
 
 
 def reset_data(dataset: dict | None = None) -> str:
@@ -151,21 +151,31 @@ def reset_data(dataset: dict | None = None) -> str:
 
 
 def ensure() -> None:
-    """Создать базу или пересоздать, если схема устарела."""
-    if not DB_PATH.exists():
-        if not SEED_PATH.exists():
-            raise RuntimeError("нет seed.json — запусти python import_dataset.py")
-        reset()
-        return
-
+    """Создать или обновить базу атомарно, сохранив данные склада."""
     con = connect()
     try:
+        con.execute("PRAGMA journal_mode = WAL")
+        con.execute("BEGIN IMMEDIATE")
         version = con.execute("PRAGMA user_version").fetchone()[0]
+        if version == SCHEMA_VERSION:
+            return
+        if version == 0 and not con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1"
+        ).fetchone():
+            for statement in SCHEMA.split(";"):
+                if statement.strip():
+                    con.execute(statement)
+            _fill(con, _bundled_seed())
+            version = 5
+        if version != 5:
+            raise RuntimeError(f"Нет миграции для версии базы {version}")
+        for statement in ACCOUNT_SCHEMA.split(";"):
+            if statement.strip():
+                con.execute(statement)
+        con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        con.commit()
     finally:
         con.close()
-
-    if version != SCHEMA_VERSION:
-        reset()
 
 
 def _bundled_seed() -> dict:
