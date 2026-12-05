@@ -11,7 +11,7 @@ BASE = pathlib.Path(__file__).resolve().parent
 DB_PATH = pathlib.Path(os.environ.get("WMS_DB") or BASE / "wms.db")
 SEED_PATH = BASE / "seed.json"
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cells (
@@ -132,8 +132,7 @@ def reset_data(dataset: dict | None = None) -> str:
                 dataset = json.loads(saved["value"])
             else:
                 dataset = _bundled_seed()
-                # У исходного демонабора сохраняем прежнюю нумерацию после сброса.
-                con.execute("DELETE FROM sqlite_sequence WHERE name IN ('tasks', 'log')")
+                con.execute("DELETE FROM sqlite_sequence WHERE name = 'log'")
 
         con.execute("DELETE FROM log")
         con.execute("DELETE FROM tasks")
@@ -167,11 +166,15 @@ def ensure() -> None:
                     con.execute(statement)
             _fill(con, _bundled_seed())
             version = 5
-        if version != 5:
+        if version == 5:
+            for statement in ACCOUNT_SCHEMA.split(";"):
+                if statement.strip():
+                    con.execute(statement)
+            version = 6
+        if version != 6:
             raise RuntimeError(f"Нет миграции для версии базы {version}")
-        for statement in ACCOUNT_SCHEMA.split(";"):
-            if statement.strip():
-                con.execute(statement)
+        # У выполненных до миграции заданий исходный план неизвестен.
+        con.execute("ALTER TABLE tasks ADD COLUMN confirmed_plan_qty INTEGER CHECK (confirmed_plan_qty > 0)")
         con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         con.commit()
     finally:

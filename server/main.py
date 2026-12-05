@@ -43,6 +43,8 @@ TYPE_LABELS = {"place": "Размещение", "move": "Перемещение"
 
 TASK_SELECT = """
     SELECT t.id, t.type, t.from_address, t.to_address, t.qty, t.status,
+           CASE WHEN t.status = 'done' THEN t.confirmed_plan_qty ELSE t.qty END AS planned_qty,
+           CASE WHEN t.status = 'done' THEN t.qty END AS actual_qty,
            t.created_at, t.done_at, t.cancelled_at, t.scanned_code, t.scanned_address,
            p.sku, p.name AS product_name, p.barcode, p.unit
     FROM tasks t
@@ -827,7 +829,7 @@ def confirm_task(task_id: int, body: ConfirmIn | None = None, user=Depends(auth.
         stamp = now_iso()
         con.execute(
             """UPDATE tasks SET status='done', scanned_code=?, scanned_address=?,
-                                done_at=?, qty=? WHERE id=?""",
+                                done_at=?, confirmed_plan_qty=qty, qty=? WHERE id=?""",
             (scanned_code, scanned_address, stamp, qty, task_id),
         )
         db.bump_version(con)
