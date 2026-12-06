@@ -1,10 +1,14 @@
+import io
+import json
 import tempfile
 import unittest
+import zipfile
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
 import db
+from dataset_upload import parse_dataset
 from errors import ApiError
 from inventory import MAX_INT, apply_movement
 
@@ -79,3 +83,45 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(self.stock("A-1-3")[0], MAX_INT - 1)
         self.assertEqual(self.stock("A-1-1")[0], 1)
         self.assertEqual(self.stock("A-1-2")[0], 0)
+
+
+class ImportLabelTests(unittest.TestCase):
+    def parse(self, address=" а - 1 - 1 ", sku="В 12.т", barcode="001"):
+        data = {
+            "cells": [{"address": address, "zone": "A", "row": 1, "col": 1}],
+            "products": [{"sku": sku, "name": "Сок / 0,5 л", "barcode": barcode}],
+            "stock": [{"sku": sku, "address": address, "qty": 1}],
+        }
+        return parse_dataset(json.dumps(data).encode(), "application/json")
+
+    def test_normalize_addresses_and_preserve_other_identifiers(self):
+        data = self.parse()
+        self.assertEqual(data["stock"][0]["address"], "A-1-1")
+        self.assertEqual(data["products"][0]["sku"], "В 12.т")
+        self.assertEqual(data["products"][0]["barcode"], "001")
+        self.assertEqual(self.parse(barcode="QR:товар-1")["products"][0]["barcode"], "QR:товар-1")
+
+    def test_refuse_unreachable_ids_and_reserved_scanner_formats(self):
+        for field, values in {
+            "address": ("A/1/1", "A_1_1", "AA-1-1", "1-2-3"),
+            "sku": ("В-1/2", "..", "by-code", "ab\ncd"),
+            "barcode": ("12/34", ".", "A-1-2", "smartwh:invite:v1:ABCDEF123456"),
+        }.items():
+            for value in values:
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    self.parse(**{field: value})
+
+    def test_csv_and_zip_validate_before_import(self):
+        files = {
+            "locations.csv": "location_id,zone,aisle,rack,level,capacity_units,location_type\nA/1/1,A,1,1,1,100,PICK_FACE",
+            "products.csv": "sku,product_name,category,unit,barcode\nSKU,Книга,Книги,шт.,2000000000015",
+            "inventory_initial.csv": "location_id,sku,quantity,lot,updated_at\n",
+        }
+        with self.assertRaisesRegex(ValueError, "Адрес ячейки"):
+            parse_dataset(json.dumps({"csv": files}).encode(), "application/json")
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as zipped:
+            for name, text in files.items():
+                zipped.writestr(f"склад/{name}", text)
+        with self.assertRaisesRegex(ValueError, "Адрес ячейки"):
+            parse_dataset(archive.getvalue(), "application/zip")

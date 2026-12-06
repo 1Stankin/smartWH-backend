@@ -74,6 +74,33 @@ class DatasetStoreTests(unittest.TestCase):
         with closing(db.connect()) as con:
             self.assertEqual(con.execute("SELECT qty FROM stock").fetchone()[0], 7)
 
+    def test_export_current_stock_and_reimport(self):
+        import main
+
+        self.dataset["products"].append({"sku": "EMPTY", "barcode": "002", "name": "Книга"})
+        db.reset_data(self.dataset)
+        task = self.create_task_and_log()
+        with closing(db.connect()) as con:
+            token = db.reset_token(con)
+            con.execute("UPDATE stock SET qty = 2, lot = 'П-1', updated_at = '2026-01-02'")
+
+        response = main.export_dataset()
+        snapshot = json.loads(response.body)
+        self.assertEqual(set(snapshot), {"cells", "products", "stock"})
+        self.assertEqual([p["barcode"] for p in snapshot["products"]], ["111", "002"])
+        self.assertEqual(snapshot["stock"], [{
+            "address": "Z-1-1", "sku": "ITEM", "qty": 2,
+            "lot": "П-1", "updated_at": "2026-01-02",
+        }])
+        with closing(db.connect()) as con:
+            self.assertEqual(db.reset_token(con), token)
+            self.assertEqual(con.execute("SELECT id FROM tasks").fetchone()[0], task)
+            self.assertEqual(con.execute("SELECT task_id FROM log").fetchone()[0], task)
+
+        result = main._import_dataset(response.body, "application/json")
+        self.assertEqual(result.units, 2)
+        self.assertEqual(json.loads(main.export_dataset().body), snapshot)
+
     def test_map_in_progress_sees_one_dataset(self):
         # main initializes its database on import, after setUp selects the temporary file.
         import main

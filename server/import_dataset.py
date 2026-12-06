@@ -13,6 +13,8 @@ import json
 import pathlib
 import re
 
+from dataset_upload import validate_seed
+
 BASE = pathlib.Path(__file__).resolve().parent
 DATA = BASE / "data"
 SEED = BASE / "seed.json"
@@ -139,6 +141,7 @@ def build_from_rows(locations: list[dict], products: list[dict], inventory: list
             {
                 "sku": row["sku"],
                 "name": name,
+                "source_name": row["product_name"] if name != row["product_name"] else None,
                 "barcode": corrected,
                 "unit": unit,
                 "category": row["category"],
@@ -170,6 +173,7 @@ def main() -> None:
     data = build()
     fixes = data.pop("_fixes")
     product_fixes = data.pop("_product_fixes")
+    data.update(validate_seed(data))
 
     SEED.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 

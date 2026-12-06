@@ -350,7 +350,7 @@ def state(request: Request, rows: bool = True):
         con.execute("BEGIN")
         token = db.reset_token(con)
         version = db.state_version(con)
-        etag = f'W/"{token}-{version}"'
+        etag = f'W/"state-{token}-{version}-{int(rows)}"'
 
         if request.headers.get("if-none-match") == etag:
             return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "no-cache"})
@@ -389,8 +389,10 @@ def products(
 ):
     con = db.connect()
     try:
+        con.execute("BEGIN")
+        token = db.reset_token(con)
         rows = con.execute(
-            """SELECT p.sku, p.name, p.barcode, p.unit, p.category,
+            """SELECT p.sku, p.name, p.source_name, p.barcode, p.unit, p.category,
                       COALESCE(SUM(CASE WHEN s.qty > 0 THEN s.qty ELSE 0 END), 0) AS total
                FROM products p
                LEFT JOIN stock s ON s.product_id = p.id
@@ -405,13 +407,14 @@ def products(
                 item
                 for item in items
                 if needle in item["name"].lower()
+                or needle in (item["source_name"] or "").lower()
                 or needle in item["sku"].lower()
                 or needle in item["barcode"]
             ]
         if in_stock:
             items = [item for item in items if item["total"] > 0]
 
-        return {"count": len(items), "products": items[offset: offset + limit]}
+        return {"reset_token": token, "count": len(items), "products": items[offset: offset + limit]}
     finally:
         con.close()
 
@@ -868,6 +871,36 @@ def read_log(
 
 
 # ---------------------------------------------------------------- стартовый набор
+
+
+@app.get("/dataset/export", response_model=DatasetSeed)
+def export_dataset():
+    """Выгрузить каталог, ячейки и текущие остатки из одного снимка склада."""
+    con = db.connect()
+    try:
+        con.execute("BEGIN")
+        cells = con.execute(
+            "SELECT address, zone, aisle, row, col, capacity, kind FROM cells ORDER BY id"
+        )
+        dataset = {"cells": [dict(row) for row in cells]}
+        products = con.execute(
+            "SELECT sku, name, source_name, barcode, unit, category FROM products ORDER BY id"
+        )
+        dataset["products"] = [dict(row) for row in products]
+        stock = con.execute(
+            """SELECT c.address, p.sku, s.qty, s.lot, s.updated_at
+               FROM stock s JOIN cells c ON c.id = s.cell_id
+               JOIN products p ON p.id = s.product_id
+               ORDER BY s.cell_id, s.product_id"""
+        )
+        dataset["stock"] = [dict(row) for row in stock]
+    finally:
+        con.close()
+
+    return JSONResponse(dataset, headers={
+        "Cache-Control": "no-store",
+        "Content-Disposition": 'attachment; filename="warehouse-dataset.json"',
+    })
 
 
 def _import_dataset(payload: bytes, media_type: str) -> DatasetImportResult:

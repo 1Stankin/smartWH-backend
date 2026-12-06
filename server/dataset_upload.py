@@ -5,6 +5,7 @@ import csv
 import io
 import json
 import lzma
+import re
 import zipfile
 import zlib
 from pathlib import PurePosixPath
@@ -13,7 +14,7 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from addresses import normalize
-from import_dataset import build_from_rows
+from inventory import MAX_INT
 
 MAX_DATASET_BYTES = 16 * 1024 * 1024
 CSV_COLUMNS = {
@@ -22,8 +23,10 @@ CSV_COLUMNS = {
     "inventory_initial.csv": {"location_id", "sku", "quantity", "lot", "updated_at"},
 }
 
-# Qt хранит номера ячеек, вместимость и итоговые количества как int.
-MAX_INT = 2**31 - 1
+# Те же типы QR, что в Android LabelMode и InviteCode.
+CELL_LABEL = re.compile(r"[A-Z]-[0-9]+-[0-9]+")
+INVITATION_LABEL = re.compile(r"smartwh:invite:v1:[0-9A-F]{12}")
+
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Address = Annotated[Text, AfterValidator(normalize)]
 Position = Annotated[int, Field(ge=1, le=MAX_INT)]
@@ -37,9 +40,9 @@ class SeedRow(BaseModel):
 class SeedCell(SeedRow):
     address: Address
     zone: Text
+    aisle: Position = 1
     row: Position
     col: Position
-    aisle: Position = 1
     capacity: Quantity = 0
     kind: Text = "PICK_FACE"
 
@@ -47,6 +50,7 @@ class SeedCell(SeedRow):
 class SeedProduct(SeedRow):
     sku: Text
     name: Text
+    source_name: Text | None = None
     barcode: Text
     unit: Text = "шт."
     category: str = ""
@@ -144,15 +148,28 @@ def _validation_message(exc: ValidationError) -> str:
     return f"{where}: {messages.get(error['type'], 'некорректное значение')}"
 
 
+def _check_path_segment(value: str, field: str) -> None:
+    if value in (".", "..") or "/" in value or any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ValueError(f"{field}: значение недоступно по адресу API")
+
+
 def _validate_references(seed: DatasetSeed) -> None:
     capacities = {}
     for cell in seed.cells:
+        if not CELL_LABEL.fullmatch(cell.address):
+            raise ValueError(f"Адрес ячейки {cell.address}: ожидается буква зоны и два числа, например A-1-1")
         if cell.address in capacities:
             raise ValueError(f"Повторяющийся адрес ячейки: {cell.address}")
         capacities[cell.address] = cell.capacity
 
     skus, barcodes = set(), set()
     for product in seed.products:
+        _check_path_segment(product.sku, "SKU")
+        if product.sku == "by-code":
+            raise ValueError("SKU by-code зарезервирован для поиска товара по коду")
+        _check_path_segment(product.barcode, f"Штрихкод товара {product.sku}")
+        if CELL_LABEL.fullmatch(product.barcode) or INVITATION_LABEL.fullmatch(product.barcode):
+            raise ValueError(f"Код товара {product.sku} совпадает с форматом ячейки или приглашения")
         if product.sku in skus:
             raise ValueError(f"Повторяющийся SKU: {product.sku}")
         if product.barcode in barcodes:
@@ -178,6 +195,16 @@ def _validate_references(seed: DatasetSeed) -> None:
         raise ValueError(f"Суммарные остатки и вместимость должны помещаться в диапазон 0…{MAX_INT}")
 
 
+def validate_seed(data: object) -> dict:
+    """Проверить и нормализовать склад до записи в seed.json или замены базы."""
+    try:
+        seed = DatasetSeed.model_validate(data)
+    except ValidationError as exc:
+        raise ValueError(_validation_message(exc)) from exc
+    _validate_references(seed)
+    return seed.model_dump()
+
+
 def parse_dataset(payload: bytes, media_type: str) -> dict:
     """Вернуть проверенные ячейки, товары и остатки, готовые для одной транзакции."""
     if len(payload) > MAX_DATASET_BYTES:
@@ -191,16 +218,16 @@ def parse_dataset(payload: bytes, media_type: str) -> dict:
             raise ValueError("Не удалось прочитать JSON. Проверьте синтаксис и кодировку UTF-8") from exc
     else:
         raise ValueError("Поддерживаются application/json и application/zip")
-    try:
-        if isinstance(data, dict) and "csv" in data:
+    if isinstance(data, dict) and "csv" in data:
+        from import_dataset import build_from_rows
+
+        try:
             files = CsvDataset.model_validate(data, strict=True).csv
-            data = build_from_rows(
-                _csv_rows("locations.csv", files.locations),
-                _csv_rows("products.csv", files.products),
-                _csv_rows("inventory_initial.csv", files.inventory),
-            )
-        seed = DatasetSeed.model_validate(data)
-    except ValidationError as exc:
-        raise ValueError(_validation_message(exc)) from exc
-    _validate_references(seed)
-    return seed.model_dump()
+        except ValidationError as exc:
+            raise ValueError(_validation_message(exc)) from exc
+        data = build_from_rows(
+            _csv_rows("locations.csv", files.locations),
+            _csv_rows("products.csv", files.products),
+            _csv_rows("inventory_initial.csv", files.inventory),
+        )
+    return validate_seed(data)

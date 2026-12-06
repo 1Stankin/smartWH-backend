@@ -11,7 +11,7 @@ BASE = pathlib.Path(__file__).resolve().parent
 DB_PATH = pathlib.Path(os.environ.get("WMS_DB") or BASE / "wms.db")
 SEED_PATH = BASE / "seed.json"
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cells (
@@ -158,23 +158,32 @@ def ensure() -> None:
         version = con.execute("PRAGMA user_version").fetchone()[0]
         if version == SCHEMA_VERSION:
             return
-        if version == 0 and not con.execute(
+        fresh = version == 0 and not con.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1"
-        ).fetchone():
+        ).fetchone()
+        if fresh:
             for statement in SCHEMA.split(";"):
                 if statement.strip():
                     con.execute(statement)
-            _fill(con, _bundled_seed())
             version = 5
         if version == 5:
             for statement in ACCOUNT_SCHEMA.split(";"):
                 if statement.strip():
                     con.execute(statement)
             version = 6
-        if version != 6:
+        if version == 6:
+            # У выполненных до миграции заданий исходный план неизвестен.
+            con.execute("ALTER TABLE tasks ADD COLUMN confirmed_plan_qty INTEGER CHECK (confirmed_plan_qty > 0)")
+            version = 7
+        if version == 7:
+            con.execute("ALTER TABLE products ADD COLUMN source_name TEXT")
+            if fresh:
+                _fill(con, _bundled_seed())
+            else:
+                _restore_bundled_label_names(con)
+            version = 8
+        if version != 8:
             raise RuntimeError(f"Нет миграции для версии базы {version}")
-        # У выполненных до миграции заданий исходный план неизвестен.
-        con.execute("ALTER TABLE tasks ADD COLUMN confirmed_plan_qty INTEGER CHECK (confirmed_plan_qty > 0)")
         con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         con.commit()
     finally:
@@ -183,6 +192,23 @@ def ensure() -> None:
 
 def _bundled_seed() -> dict:
     return json.loads(SEED_PATH.read_text(encoding="utf-8"))
+
+
+def _restore_bundled_label_names(con: sqlite3.Connection) -> None:
+    """В базе v7 и старых JSON исходные названия этикеток не сохранялись."""
+    # Пользовательский набор самодостаточен даже без комплектного каталога.
+    if not SEED_PATH.is_file():
+        return
+    labels = [
+        (item["source_name"], item["sku"], item["barcode"], item["name"])
+        for item in _bundled_seed()["products"]
+        if item.get("source_name")
+    ]
+    con.executemany(
+        """UPDATE products SET source_name = ?
+           WHERE sku = ? AND barcode = ? AND name = ? AND source_name IS NULL""",
+        labels,
+    )
 
 
 def _fill(con: sqlite3.Connection, dataset: dict) -> str:
@@ -232,16 +258,18 @@ def _insert_seed(con: sqlite3.Connection, data: dict) -> None:
         )
     for product in data["products"]:
         con.execute(
-            """INSERT INTO products(sku, name, barcode, unit, category)
-               VALUES(?, ?, ?, ?, ?)""",
+            """INSERT INTO products(sku, name, barcode, unit, category, source_name)
+               VALUES(?, ?, ?, ?, ?, ?)""",
             (
                 product["sku"],
                 product["name"],
                 product["barcode"],
                 product.get("unit", "шт."),
                 product.get("category", ""),
+                product.get("source_name"),
             ),
         )
+    _restore_bundled_label_names(con)
     for item in data["stock"]:
         cursor = con.execute(
             """INSERT INTO stock(cell_id, product_id, qty, lot, updated_at)
