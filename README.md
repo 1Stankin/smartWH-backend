@@ -2,7 +2,7 @@
 
 FastAPI и SQLite обслуживают одно общее хранилище для [оператора на компьютере](https://github.com/1Stankin/smartWH-desktop/releases/tag/v1.0.0) и [кладовщика на Android](https://github.com/1Stankin/smartWH-android/releases/tag/v1.0.0). Сервер проверяет задания, пересчитывает остатки и записывает каждое проведённое движение в журнал.
 
-[Сайт проекта](https://1stankin.github.io/smartwh-site/ru/) · [Скачать сервер 1.0.0](https://github.com/1Stankin/smartWH-backend/releases/tag/v1.0.0) · [Контракт API](server/API.md) · [Видео и презентация](https://github.com/1Stankin/smartWH-docs/releases/tag/v1.0.0)
+[Сайт проекта](https://1stankin.github.io/smartWH-docs/ru/) · [Скачать сервер 1.0.0](https://github.com/1Stankin/smartWH-backend/releases/tag/v1.0.0) · [Контракт API](server/API.md) · [Видео и презентация](https://github.com/1Stankin/smartWH-docs/releases/tag/v1.0.0)
 
 **Обновляйте три компонента вместе.** В версии 1.0.0 для сканирования, подтверждения, отмены и удаления нужен заголовок `X-Task-Uid` из текущей карточки. Так сервер отличает исходное задание от задания с тем же номером в новой базе.
 
