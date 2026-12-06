@@ -11,7 +11,7 @@ BASE = pathlib.Path(__file__).resolve().parent
 DB_PATH = pathlib.Path(os.environ.get("WMS_DB") or BASE / "wms.db")
 SEED_PATH = BASE / "seed.json"
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cells (
@@ -184,10 +184,40 @@ def ensure() -> None:
             version = 8
         if version != 8:
             raise RuntimeError(f"Нет миграции для версии базы {version}")
+        _upgrade_task_identity(con)
         con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         con.commit()
     finally:
         con.close()
+
+
+def _upgrade_task_identity(con: sqlite3.Connection) -> None:
+    # Числовой номер удобен в интерфейсе, но может повториться в новом файле БД.
+    # ALTER сохраняет sqlite_sequence, включая номера ранее удалённых карточек.
+    con.execute("ALTER TABLE tasks ADD COLUMN task_uid TEXT CHECK (length(task_uid) = 32)")
+    con.execute("UPDATE tasks SET task_uid = lower(hex(randomblob(16)))")
+    con.execute("CREATE UNIQUE INDEX idx_task_uid ON tasks(task_uid)")
+    con.execute("""CREATE TRIGGER assign_task_uid AFTER INSERT ON tasks
+                   WHEN NEW.task_uid IS NULL BEGIN
+                     UPDATE tasks SET task_uid = lower(hex(randomblob(16))) WHERE id = NEW.id;
+                   END""")
+    con.execute("""CREATE TRIGGER protect_task_uid BEFORE UPDATE OF task_uid ON tasks
+                   WHEN OLD.task_uid IS NOT NULL AND NEW.task_uid IS NOT OLD.task_uid BEGIN
+                     SELECT RAISE(ABORT, 'task_uid is immutable');
+                   END""")
+    con.execute("CREATE INDEX idx_tasks_status_id ON tasks(status, id)")
+    con.execute("CREATE INDEX idx_tasks_type_id ON tasks(type, id)")
+    con.execute("ALTER TABLE log ADD COLUMN task_uid TEXT")
+    con.execute("ALTER TABLE log ADD COLUMN planned_qty INTEGER")
+    con.execute("ALTER TABLE log ADD COLUMN scanned_code TEXT")
+    con.execute("ALTER TABLE log ADD COLUMN scanned_address TEXT")
+    con.execute("""UPDATE log SET (task_uid, planned_qty, scanned_code, scanned_address) =
+                   (SELECT t.task_uid, t.confirmed_plan_qty, t.scanned_code, t.scanned_address
+                    FROM tasks AS t WHERE t.id = log.task_id AND t.status = 'done')""")
+    # Некоторые ранние базы не имели ключа поколения.
+    con.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('reset_token', ?)",
+                (datetime.now(UTC).isoformat(timespec="microseconds"),))
+    bump_version(con)
 
 
 def _bundled_seed() -> dict:

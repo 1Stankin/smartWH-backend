@@ -14,9 +14,11 @@ from unittest.mock import patch
 import db
 
 
-async def request(app, method, path, body, token, *, response_headers=None):
+async def request(app, method, path, body, token, *, response_headers=None, task_uid=None):
     """Call the ASGI app directly, including routing, validation and dependencies."""
     headers = [(b"content-type", b"application/json")]
+    if task_uid:
+        headers.append((b"x-task-uid", task_uid.encode()))
     if token:
         headers.append((b"authorization", b"Bearer " + token.encode()))
     scope = {
@@ -59,8 +61,8 @@ class EmployeeAuthTests(unittest.TestCase):
         import main
         self.app = main.app
 
-    def call(self, method, path, body=None, token=None, *, status=None):
-        actual, result = asyncio.run(request(self.app, method, path, body, token))
+    def call(self, method, path, body=None, token=None, *, status=None, task_uid=None):
+        actual, result = asyncio.run(request(self.app, method, path, body, token, task_uid=task_uid))
         if status is None:
             self.assertTrue(200 <= actual < 300, (method, path, actual, result))
         else:
@@ -188,7 +190,8 @@ class EmployeeAuthTests(unittest.TestCase):
         self.call("POST", "/tasks", self.task)
         admin = self.bootstrap()
         token = self.call("POST", "/auth/register", self.registration(self.invite(admin)["code"]))["token"]
-        task_id = self.call("POST", "/tasks", self.task, admin)["id"]
+        task = self.call("POST", "/tasks", self.task, admin)
+        task_id = task["id"]
         task_path = f"/tasks/{task_id}"
         protected = [
             ("POST", "/tasks", self.task), ("POST", task_path + "/cancel", None),
@@ -201,13 +204,13 @@ class EmployeeAuthTests(unittest.TestCase):
         self.call("GET", "/tasks")
         self.call("GET", "/cells/A-1-1/stock")
         scan = {"scanned_code": "2000000000015", "scanned_address": "A-1-1"}
-        self.assertTrue(self.call("POST", task_path + "/scan", scan)["match"])
-        self.assertTrue(self.call("POST", task_path + "/confirm", scan)["ok"])
+        self.assertTrue(self.call("POST", task_path + "/scan", scan, task_uid=task["task_uid"])["match"])
+        self.assertTrue(self.call("POST", task_path + "/confirm", scan, task_uid=task["task_uid"])["ok"])
         anonymous = self.call("GET", "/log", token=admin)["entries"][0]
         self.assertIsNone(anonymous["employee_name"])
         self.assertIsNone(anonymous["employee_id"])
         next_task = self.call("POST", "/tasks", self.task, admin)
-        self.call("POST", f"/tasks/{next_task['id']}/confirm", scan, token)
+        self.call("POST", f"/tasks/{next_task['id']}/confirm", scan, token, task_uid=next_task["task_uid"])
         public = self.call("GET", "/log")["entries"][0]
         self.assertIsNone(public["employee_name"])
         self.assertIsNone(public["employee_id"])

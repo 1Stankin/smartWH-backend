@@ -23,15 +23,15 @@ class TaskHistoryTests(unittest.TestCase):
         old = self.place("A-1-1")
         code = old["barcode"]
         scan = self.api.ScanIn(scanned_code=code)
-        self.assertTrue(self.api.scan_task(old["id"], scan)["ok"])
+        self.assertTrue(self.api.scan_task(old["id"], scan, task_uid=old["task_uid"])["ok"])
         db.reset_data()
         new = self.place("A-1-10")
         self.assertGreater(new["id"], old["id"])
         stock = self.api.cell_stock("A-1-10")
         with self.assertRaises(ApiError) as failed_scan:
-            self.api.scan_task(old["id"], scan)
+            self.api.scan_task(old["id"], scan, task_uid=old["task_uid"])
         with self.assertRaises(ApiError) as failed_confirm:
-            self.api.confirm_task(old["id"], self.api.ConfirmIn(actual_qty=3, scanned_code=code), user=None)
+            self.api.confirm_task(old["id"], self.api.ConfirmIn(actual_qty=3, scanned_code=code), user=None, task_uid=old["task_uid"])
         for error in (failed_scan.exception, failed_confirm.exception):
             self.assertEqual((error.status_code, error.code), (404, "task_not_found"))
         self.assertEqual(self.api.get_task(new["id"])["status"], "new")
@@ -43,8 +43,8 @@ class TaskHistoryTests(unittest.TestCase):
         task = self.place("A-1-1")
         self.assertEqual((task["qty"], task["planned_qty"], task["actual_qty"]), (8, 8, None))
         request = self.api.ConfirmIn(actual_qty=3)
-        self.assertEqual(self.api.confirm_task(task["id"], request, user=None)["moved"], 3)
-        self.assertEqual(self.api.confirm_task(task["id"], request, user=None)["code"], "already_done")
+        self.assertEqual(self.api.confirm_task(task["id"], request, user=None, task_uid=task["task_uid"])["moved"], 3)
+        self.assertEqual(self.api.confirm_task(task["id"], request, user=None, task_uid=task["task_uid"])["code"], "already_done")
         for closed in (self.api.get_task(task["id"]), self.api.list_tasks(status="done")["tasks"][0]):
             self.assertEqual((closed["qty"], closed["planned_qty"], closed["actual_qty"]), (3, 8, 3))
         self.assertEqual(self.api.cell_stock("A-1-1")["total"], 3)

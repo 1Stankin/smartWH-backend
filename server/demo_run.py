@@ -47,14 +47,18 @@ def create(kind: str, qty: int, frm: str | None, to: str | None) -> dict:
     return payload
 
 
-def confirm(task_id: int, code: str | None = None, address: str | None = None) -> requests.Response:
+def task_headers(task: dict) -> dict:
+    return {"X-Task-Uid": task["task_uid"]}
+
+
+def confirm(task: dict, code: str | None = None, address: str | None = None) -> requests.Response:
     body: dict = {}
     if code:
         body["scanned_code"] = code
     if address:
         body["scanned_address"] = address
-    print(f"  POST /tasks/{task_id}/confirm {body or '{}'}")
-    response = requests.post(f"{BASE}/tasks/{task_id}/confirm", json=body, timeout=5)
+    print(f"  POST /tasks/{task['id']}/confirm {body or '{}'}")
+    response = requests.post(f"{BASE}/tasks/{task['id']}/confirm", headers=task_headers(task), json=body, timeout=5)
     payload = response.json()
     if response.status_code == 200:
         print(f"  <- 200 {short(payload, ('ok', 'moved', 'product', 'reason', 'message'))}")
@@ -73,36 +77,36 @@ def main() -> int:
 
     section("Шаг 1. Размещение 10 единиц в A-1-1")
     task = create("place", 10, None, "A-1-1")
-    confirm(task["id"])
+    confirm(task)
     print(f"  {map_line()}")
 
     section("Шаг 2. Перемещение 4 единиц из A-1-1 в A-1-2")
     task = create("move", 4, "A-1-1", "A-1-2")
-    confirm(task["id"])
+    confirm(task)
     print(f"  {map_line()}")
 
     section("Шаг 3. Отбор 3 единиц из A-1-2")
     pick = create("pick", 3, "A-1-2", None)
     print("\n  3a. сначала сканируем чужой товар (SKU-0002)")
-    confirm(pick["id"], barcode["SKU-0002"])
+    confirm(pick, barcode["SKU-0002"])
     print(f"  {map_line()}  <- остатки не изменились")
 
     print("\n  3b. теперь правильный код (SKU-0001) и QR ячейки A-1-2")
-    confirm(pick["id"], barcode[SKU], "A-1-2")
+    confirm(pick, barcode[SKU], "A-1-2")
     print(f"  {map_line()}")
 
     section("Шаг 4. Проверки на ошибки")
     print("  4a. отбор 2 единиц, когда в ячейке осталась 1")
     over = create("pick", 2, "A-1-2", None)
-    confirm(over["id"], barcode[SKU])
+    confirm(over, barcode[SKU])
     print(f"  {map_line()}")
 
     print("\n  4b. повторное подтверждение уже выполненного задания")
-    confirm(pick["id"], barcode[SKU])
+    confirm(pick, barcode[SKU])
     print(f"  {map_line()}  <- не изменилось")
 
     print("\n  4c. отмена отклонённого задания")
-    cancelled = requests.post(f"{BASE}/tasks/{over['id']}/cancel", timeout=5).json()
+    cancelled = requests.post(f"{BASE}/tasks/{over['id']}/cancel", headers=task_headers(over), timeout=5).json()
     print(f"  <- {cancelled}")
     print("  в очереди кладовщика остались только новые задания")
 

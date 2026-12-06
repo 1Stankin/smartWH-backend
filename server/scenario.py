@@ -62,7 +62,11 @@ def create(kind: str, qty_: int, frm: str | None = None, to: str | None = None) 
     return response.json()
 
 
-def confirm(task_id: int, code: str | None = None, address: str | None = None,
+def task_headers(task: dict) -> dict:
+    return {"X-Task-Uid": task["task_uid"]}
+
+
+def confirm(task: dict, code: str | None = None, address: str | None = None,
             actual: int | None = None):
     payload: dict = {}
     if code is not None:
@@ -71,16 +75,16 @@ def confirm(task_id: int, code: str | None = None, address: str | None = None,
         payload["scanned_address"] = address
     if actual is not None:
         payload["actual_qty"] = actual
-    return requests.post(f"{BASE}/tasks/{task_id}/confirm", json=payload, timeout=5)
+    return requests.post(f"{BASE}/tasks/{task['id']}/confirm", headers=task_headers(task), json=payload, timeout=5)
 
 
-def scan(task_id: int, code: str | None = None, address: str | None = None):
+def scan(task: dict, code: str | None = None, address: str | None = None):
     payload: dict = {}
     if code is not None:
         payload["scanned_code"] = code
     if address is not None:
         payload["scanned_address"] = address
-    return requests.post(f"{BASE}/tasks/{task_id}/scan", json=payload, timeout=5)
+    return requests.post(f"{BASE}/tasks/{task['id']}/scan", headers=task_headers(task), json=payload, timeout=5)
 
 
 def code_of(response) -> str:
@@ -129,11 +133,11 @@ def main() -> int:
           changed.status_code == 200 and changed.headers.get("etag") != etag,
           f"{changed.status_code}, {changed.headers.get('etag')}")
 
-    confirm(create("place", 10, to="A-1-1")["id"])
+    confirm(create("place", 10, to="A-1-1"))
     check("размещение: 10 / 0", qty("A-1-1") == 10 and qty("A-1-2") == 0,
           f"{qty('A-1-1')} / {qty('A-1-2')}")
 
-    confirm(create("move", 4, frm="A-1-1", to="A-1-2")["id"])
+    confirm(create("move", 4, frm="A-1-1", to="A-1-2"))
     check("перемещение: 6 / 4", qty("A-1-1") == 6 and qty("A-1-2") == 4,
           f"{qty('A-1-1')} / {qty('A-1-2')}")
 
@@ -168,6 +172,7 @@ def main() -> int:
     place_with_code = create("place", 1, to="B-1-1")
     response = requests.post(
         f"{BASE}/tasks/{place_with_code['id']}/confirm",
+        headers=task_headers(place_with_code),
         json={"scanned_code": other},
         timeout=5,
     )
@@ -177,52 +182,52 @@ def main() -> int:
     pick = create("pick", 3, frm="A-1-2")
 
     # Проверка скана до подтверждения — ничего не меняет
-    ok_scan = scan(pick["id"], code=right, address="A-1-2")
+    ok_scan = scan(pick, code=right, address="A-1-2")
     check("скан: товар и адрес совпали",
           ok_scan.status_code == 200 and ok_scan.json().get("match") is True, ok_scan.text)
 
-    bad_scan = scan(pick["id"], code=other)
+    bad_scan = scan(pick, code=other)
     check("скан: чужой товар отклонён",
           bad_scan.status_code == 409 and code_of(bad_scan) == "wrong_product", bad_scan.text)
 
-    unknown_scan = scan(pick["id"], code=UNKNOWN_CODE)
+    unknown_scan = scan(pick, code=UNKNOWN_CODE)
     check("скан: неизвестный код отклонён",
           unknown_scan.status_code == 409 and code_of(unknown_scan) == "unknown_code",
           unknown_scan.text)
 
-    addr_scan = scan(pick["id"], address="A-1-1")
+    addr_scan = scan(pick, address="A-1-1")
     check("скан: чужая ячейка отклонена",
           addr_scan.status_code == 409 and code_of(addr_scan) == "wrong_address", addr_scan.text)
 
-    empty_scan = scan(pick["id"])
+    empty_scan = scan(pick)
     check("скан: пустой запрос отклонён",
           empty_scan.status_code == 400 and code_of(empty_scan) == "scan_empty", empty_scan.text)
 
     check("скан не изменил остатки", qty("A-1-1") == 6 and qty("A-1-2") == 4,
           f"{qty('A-1-1')} / {qty('A-1-2')}")
 
-    response = confirm(pick["id"], code=other)
+    response = confirm(pick, code=other)
     check("TC-02 чужой код отклонён", response.status_code == 409
           and code_of(response) == "wrong_product", response.text)
     check("TC-02 остатки не изменились", qty("A-1-1") == 6 and qty("A-1-2") == 4,
           f"{qty('A-1-1')} / {qty('A-1-2')}")
 
-    response = confirm(pick["id"], code=UNKNOWN_CODE)
+    response = confirm(pick, code=UNKNOWN_CODE)
     check("TC-03 неизвестный код отклонён", response.status_code == 409
           and code_of(response) == "unknown_code", response.text)
 
-    response = confirm(pick["id"], code=right, address="A-1-1")
+    response = confirm(pick, code=right, address="A-1-1")
     check("адрес ячейки проверяется", response.status_code == 409
           and code_of(response) == "wrong_address", response.text)
 
-    response = confirm(pick["id"], code=right, address="A-1-2")
+    response = confirm(pick, code=right, address="A-1-2")
     check("TC-01 код и адрес приняты", response.status_code == 200
           and response.json().get("ok"), response.text)
     check("после отбора: 6 / 1", qty("A-1-1") == 6 and qty("A-1-2") == 1,
           f"{qty('A-1-1')} / {qty('A-1-2')}")
 
     extra = create("pick", 1, frm="A-1-2")
-    exceeded = confirm(extra["id"], code=right, actual=5)
+    exceeded = confirm(extra, code=right, actual=5)
     check("факт больше плана отклонён",
           exceeded.status_code == 409 and code_of(exceeded) == "quantity_exceeded",
           exceeded.text)
@@ -254,7 +259,7 @@ def main() -> int:
 
     # ---------------------------------------------------------- сверх остатка и отмена
     over = create("pick", 2, frm="A-1-2")
-    response = confirm(over["id"], code=right)
+    response = confirm(over, code=right)
     check("TC-04 отбор сверх остатка отклонён", response.status_code == 409
           and code_of(response) == "insufficient_stock", response.text)
     check("TC-04 остаток остался 1", qty("A-1-2") == 1, str(qty("A-1-2")))
@@ -291,18 +296,18 @@ def main() -> int:
           f"reserved={cell['reserved']}, free={cell['free']}")
 
     for task in (first, exact):
-        requests.post(f"{BASE}/tasks/{task['id']}/cancel", timeout=5).raise_for_status()
+        requests.post(f"{BASE}/tasks/{task['id']}/cancel", headers=task_headers(task), timeout=5).raise_for_status()
     cell = next(c for c in state()["cells"] if c["address"] == "B-1-13")
     check("после отмены резерв снят", cell["reserved"] == 0 and cell["free"] == 100,
           f"reserved={cell['reserved']}, free={cell['free']}")
     freed = create("place", 100, to="B-1-13")
     check("после отмены отложенный объём освобождает место", freed["qty"] == 100)
-    requests.post(f"{BASE}/tasks/{freed['id']}/cancel", timeout=5).raise_for_status()
+    requests.post(f"{BASE}/tasks/{freed['id']}/cancel", headers=task_headers(freed), timeout=5).raise_for_status()
 
     # ---------------------------------------------------------- удаление задания
     removable = create("place", 30, to="B-1-13")
     reserved = next(c for c in state()["cells"] if c["address"] == "B-1-13")["reserved"]
-    deleted = requests.delete(f"{BASE}/tasks/{removable['id']}", timeout=5)
+    deleted = requests.delete(f"{BASE}/tasks/{removable['id']}", headers=task_headers(removable), timeout=5)
     check("новое задание удаляется",
           deleted.status_code == 200 and deleted.json().get("deleted") == removable["id"],
           deleted.text)
@@ -313,24 +318,24 @@ def main() -> int:
     check("удалённого задания нет в списке",
           all(t["id"] != removable["id"]
               for t in requests.get(f"{BASE}/tasks", timeout=5).json()["tasks"]))
-    again = requests.delete(f"{BASE}/tasks/{removable['id']}", timeout=5)
+    again = requests.delete(f"{BASE}/tasks/{removable['id']}", headers=task_headers(removable), timeout=5)
     check("повторное удаление идемпотентно",
           again.status_code == 200 and again.json().get("already") is True, again.text)
 
-    cancel = requests.post(f"{BASE}/tasks/{over['id']}/cancel", timeout=5)
+    cancel = requests.post(f"{BASE}/tasks/{over['id']}/cancel", headers=task_headers(over), timeout=5)
     check("задание отменяется", cancel.status_code == 200
           and cancel.json().get("status") == "cancelled", cancel.text)
     check("повторная отмена идемпотентна",
-          requests.post(f"{BASE}/tasks/{over['id']}/cancel", timeout=5).json().get("already") is True)
+          requests.post(f"{BASE}/tasks/{over['id']}/cancel", headers=task_headers(over), timeout=5).json().get("already") is True)
 
-    response = confirm(over["id"], code=right)
+    response = confirm(over, code=right)
     check("отменённое задание не выполняется", response.status_code == 409
           and code_of(response) == "task_cancelled", response.text)
     check("остатки после отмены 6 / 1", qty("A-1-1") == 6 and qty("A-1-2") == 1,
           f"{qty('A-1-1')} / {qty('A-1-2')}")
 
     # ---------------------------------------------------------- повтор
-    body = confirm(pick["id"], code=right, address="A-1-2").json()
+    body = confirm(pick, code=right, address="A-1-2").json()
     check("TC-05 повтор не меняет остатки",
           body.get("ok") is False and body.get("code") == "already_done", str(body))
     check("TC-05 остатки 6 / 1", qty("A-1-1") == 6 and qty("A-1-2") == 1,
@@ -431,7 +436,7 @@ def main() -> int:
 
     # ---------------------------------------------------------- переполнение при перемещении
     fill = create("place", 96, to="B-1-13")
-    confirm(fill["id"])
+    confirm(fill)
     check("ячейка B-1-13 заполнена до 96", qty("B-1-13") == 96, str(qty("B-1-13")))
 
     move_over = requests.post(
@@ -448,7 +453,7 @@ def main() -> int:
 
     # ---------------------------------------------------------- удаление выполненного
     log_before = requests.get(f"{BASE}/log", timeout=5).json()["count"]
-    removed_done = requests.delete(f"{BASE}/tasks/{pick['id']}", timeout=5)
+    removed_done = requests.delete(f"{BASE}/tasks/{pick['id']}", headers=task_headers(pick), timeout=5)
     check("выполненное задание удаляется", removed_done.status_code == 200, removed_done.text)
     check("удаление выполненного не меняет остатки",
           qty("A-1-1") == 6 and qty("A-1-2") == 1, f"{qty('A-1-1')} / {qty('A-1-2')}")

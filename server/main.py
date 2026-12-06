@@ -9,9 +9,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -43,7 +43,7 @@ app.include_router(auth.router)
 TYPE_LABELS = {"place": "Размещение", "move": "Перемещение", "pick": "Отбор"}
 
 TASK_SELECT = """
-    SELECT t.id, t.type, t.from_address, t.to_address, t.qty, t.status,
+    SELECT t.id, t.task_uid, t.type, t.from_address, t.to_address, t.qty, t.status,
            CASE WHEN t.status = 'done' THEN t.confirmed_plan_qty ELSE t.qty END AS planned_qty,
            CASE WHEN t.status = 'done' THEN t.qty END AS actual_qty,
            t.created_at, t.done_at, t.cancelled_at, t.scanned_code, t.scanned_address,
@@ -81,6 +81,40 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
 
 
 # ---------------------------------------------------------------- модели
+
+
+TaskUid = Annotated[str | None, Header(alias="X-Task-Uid")]
+WarehouseToken = Annotated[str | None, Header(alias="X-Warehouse-Token")]
+
+
+class TaskRecord(BaseModel):
+    id: int
+    task_uid: str = Field(pattern=r"^[0-9a-f]{32}$")
+    type: Literal["place", "move", "pick"]
+    type_label: str
+    status: Literal["new", "done", "cancelled"]
+    sku: str
+    product_name: str
+    barcode: str
+    unit: str
+    from_address: str | None
+    to_address: str | None
+    qty: int
+    planned_qty: int | None
+    actual_qty: int | None
+    scanned_code: str | None
+    scanned_address: str | None
+    created_at: str
+    done_at: str | None
+    cancelled_at: str | None
+
+
+class TaskPage(BaseModel):
+    tasks: list[TaskRecord]
+    reset_token: str
+    new_count: int
+    has_more: bool
+    next_before_id: int | None
 
 
 class TaskIn(BaseModel):
@@ -134,10 +168,18 @@ def already_done(task_id: int) -> dict:
     }
 
 
-def task_row(con, task_id: int):
+def check_identity(task, task_uid: str | None) -> None:
+    if not task_uid:
+        raise ApiError(428, "task_uid_required", "Обновите приложение и заново откройте задание")
+    if task["task_uid"] != task_uid:
+        raise ApiError(409, "stale_task", "Задание изменилось. Обновите очередь и откройте его заново")
+
+
+def task_row(con, task_id: int, task_uid: str | None):
     row = con.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
     if row is None:
         raise ApiError(404, "task_not_found", "Задание не найдено")
+    check_identity(row, task_uid)
     return row
 
 
@@ -532,8 +574,8 @@ def placement_suggest(sku: str, qty: int = Query(default=1, ge=1, le=100_000)):
 # ---------------------------------------------------------------- задания
 
 
-@app.post("/tasks", status_code=201, dependencies=[Depends(auth.warehouse_admin)])
-def create_task(body: TaskIn):
+@app.post("/tasks", status_code=201, response_model=TaskRecord, dependencies=[Depends(auth.warehouse_admin)])
+def create_task(body: TaskIn, warehouse_token: WarehouseToken = None):
     sku = body.sku.strip()
     from_address = normalize(body.from_address) if body.from_address else None
     to_address = normalize(body.to_address) if body.to_address else None
@@ -565,6 +607,8 @@ def create_task(body: TaskIn):
     con = db.connect()
     con.execute("BEGIN IMMEDIATE")
     try:
+        if warehouse_token is not None and warehouse_token != db.reset_token(con):
+            raise ApiError(409, "stale_warehouse", "Склад изменился. Обновите данные и создайте задание заново")
         product = con.execute(
             "SELECT id, name FROM products WHERE sku = ?", (sku,)
         ).fetchone()
@@ -595,13 +639,26 @@ def create_task(body: TaskIn):
         con.close()
 
 
-@app.get("/tasks")
+@app.get("/tasks", response_model=TaskPage)
 def list_tasks(
     status: Literal["new", "done", "cancelled"] | None = None,
     type: Literal["place", "move", "pick"] | None = None,
+    limit: Annotated[int | None, Query(ge=1, le=500)] = None,
+    before_id: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+    if_none_match: Annotated[str | None, Header()] = None,
+    response: Response = None,
 ):
     con = db.connect()
     try:
+        con.execute("BEGIN")
+        token = db.reset_token(con)
+        version = db.state_version(con)
+        etag = f'W/"tasks-{token}-{version}-{status}-{type}-{limit}-{before_id}"'
+        headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+        if if_none_match == etag:
+            return Response(status_code=304, headers=headers)
+        if response is not None:
+            response.headers.update(headers)
         query = TASK_SELECT
         conditions, params = [], []
         if status:
@@ -610,17 +667,31 @@ def list_tasks(
         if type:
             conditions.append("t.type = ?")
             params.append(type)
+        if before_id is not None:
+            conditions.append("t.id < ?")
+            params.append(before_id)
         if conditions:
             query += " WHERE " + " AND ".join(conditions)
         query += " ORDER BY t.id DESC"
+        if limit is not None:
+            query += " LIMIT ?"
+            params.append(limit + 1)
 
         rows = con.execute(query, tuple(params)).fetchall()
-        return {"tasks": [task_dict(row) for row in rows]}
+        more = limit is not None and len(rows) > limit
+        if more:
+            rows.pop()
+        count = con.execute("SELECT COUNT(*) FROM tasks WHERE status='new'").fetchone()[0]
+        return {
+            "tasks": [task_dict(row) for row in rows],
+            "reset_token": token, "new_count": count,
+            "has_more": more, "next_before_id": rows[-1]["id"] if more else None,
+        }
     finally:
         con.close()
 
 
-@app.get("/tasks/{task_id}")
+@app.get("/tasks/{task_id}", response_model=TaskRecord)
 def get_task(task_id: int):
     con = db.connect()
     try:
@@ -630,14 +701,14 @@ def get_task(task_id: int):
 
 
 @app.post("/tasks/{task_id}/scan")
-def scan_task(task_id: int, body: ScanIn | None = None):
+def scan_task(task_id: int, body: ScanIn | None = None, task_uid: TaskUid = None):
     """Проверка отсканированного кода и адреса без изменения остатков."""
     body = body or ScanIn()
 
     con = db.connect()
     try:
         con.execute("BEGIN")
-        task = task_row(con, task_id)
+        task = task_row(con, task_id, task_uid)
         if task["status"] == "done":
             return already_done(task_id)
         if task["status"] == "cancelled":
@@ -670,11 +741,11 @@ def scan_task(task_id: int, body: ScanIn | None = None):
 
 
 @app.post("/tasks/{task_id}/cancel", dependencies=[Depends(auth.warehouse_admin)])
-def cancel_task(task_id: int):
+def cancel_task(task_id: int, task_uid: TaskUid = None):
     con = db.connect()
     con.execute("BEGIN IMMEDIATE")
     try:
-        task = task_row(con, task_id)
+        task = task_row(con, task_id, task_uid)
         if task["status"] == "done":
             raise ApiError(409, "already_done", "Задание уже выполнено")
         if task["status"] == "cancelled":
@@ -696,7 +767,7 @@ def cancel_task(task_id: int):
 
 
 @app.delete("/tasks/{task_id}", dependencies=[Depends(auth.warehouse_admin)])
-def delete_task(task_id: int):
+def delete_task(task_id: int, task_uid: TaskUid = None):
     """Удалить задание из списка.
 
     Остатки не меняются: если задание было новым, освобождается только
@@ -716,6 +787,7 @@ def delete_task(task_id: int):
                 "note": "Задание уже удалено, остатки не менялись",
             }
 
+        check_identity(task, task_uid)
         con.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
         db.bump_version(con)
         con.commit()
@@ -731,12 +803,15 @@ def delete_task(task_id: int):
 
 
 @app.post("/tasks/{task_id}/confirm")
-def confirm_task(task_id: int, body: ConfirmIn | None = None, user=Depends(auth.session_user)):
+def confirm_task(
+    task_id: int, body: ConfirmIn | None = None,
+    user=Depends(auth.session_user), task_uid: TaskUid = None,
+):
     body = body or ConfirmIn()
     con = db.connect()
     con.execute("BEGIN IMMEDIATE")
     try:
-        task = task_row(con, task_id)
+        task = task_row(con, task_id, task_uid)
 
         # идемпотентность: повтор не меняет остатки
         if task["status"] == "done":
@@ -775,8 +850,9 @@ def confirm_task(task_id: int, body: ConfirmIn | None = None, user=Depends(auth.
         db.bump_version(con)
         con.execute(
             """INSERT INTO log(task_id, type, from_address, to_address,
-                               sku, product_name, unit, qty, ts, employee_id)
-               VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                               sku, product_name, unit, qty, ts, employee_id,
+                               task_uid, planned_qty, scanned_code, scanned_address)
+               VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 task_id,
                 task["type"],
@@ -788,6 +864,7 @@ def confirm_task(task_id: int, body: ConfirmIn | None = None, user=Depends(auth.
                 qty,
                 stamp,
                 user["id"] if user else None,
+                task["task_uid"], task["qty"], scanned_code, scanned_address,
             ),
         )
         cells = [cell_payload(con, address) for address in expected]
@@ -860,6 +937,9 @@ def read_log(
         entries = []
         for row in rows:
             entry = dict(row)
+            if user is None or user["role"] != "admin":
+                entry.pop("scanned_code", None)
+                entry.pop("scanned_address", None)
             if user is None:
                 entry["employee_id"] = None
                 entry["employee_name"] = None
