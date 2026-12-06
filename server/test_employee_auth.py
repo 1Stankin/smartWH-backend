@@ -1,6 +1,9 @@
 """HTTP contract for desktop accounts and existing mobile warehouse operations."""
 import asyncio
+import base64
 import json
+import shutil
+import subprocess
 import tempfile
 import unittest
 from contextlib import closing
@@ -69,6 +72,8 @@ class EmployeeAuthTests(unittest.TestCase):
         create_admin("chief", "Начальник", self.password)
         session = self.call("POST", "/auth/login", {"login": "chief", "password": self.password})
         self.assertEqual(session["role"], "admin")
+        self.assertEqual(session["login"], "chief")
+        self.assertIsNotNone(datetime.fromisoformat(session["expires_at"]).tzinfo)
         return session["token"]
 
     def invite(self, admin):
@@ -98,6 +103,26 @@ class EmployeeAuthTests(unittest.TestCase):
         self.call("POST", "/auth/logout", token=admin)
         self.call("GET", path, token=admin, status=401)
 
+    @unittest.skipUnless(shutil.which("zbarimg"), "zbarimg is required for independent QR decoding")
+    def test_scanned_invitation_registers_once_with_the_same_code(self):
+        invite = self.invite(self.bootstrap())
+        self.assertRegex(invite["code"], r"^[A-F0-9]{12}$")
+        image = base64.b64decode(invite["qr_png_base64"], validate=True)
+        self.assertTrue(image.startswith(b"\x89PNG\r\n\x1a\n"))
+        with tempfile.TemporaryDirectory() as directory:
+            png = Path(directory) / "invitation.png"
+            png.write_bytes(image)
+            scan = subprocess.run(
+                ["zbarimg", "--quiet", "--raw", str(png)],
+                capture_output=True, check=True, timeout=10,
+            ).stdout.decode("ascii").splitlines()
+        self.assertEqual(scan, [f"smartwh:invite:v1:{invite['code']}"])
+        scanned_code = scan[0].removeprefix("smartwh:invite:v1:")
+        session = self.call("POST", "/auth/register", self.registration(scanned_code))
+        self.assertEqual(session["role"], "employee")
+        replay = self.call("POST", "/auth/register", self.registration(invite["code"], "other"), status=400)
+        self.assertEqual(replay["code"], "invalid_code")
+
     def test_registration_accepts_code_grouped_as_in_desktop(self):
         admin = self.bootstrap()
         code = self.invite(admin)["code"]
@@ -115,6 +140,8 @@ class EmployeeAuthTests(unittest.TestCase):
         session = self.call("POST", "/auth/register", self.registration(invite["code"]))
         self.assertEqual(session["role"], "employee")
         self.assertEqual(session["name"], "Кладовщик")
+        self.assertEqual(session["login"], "operator")
+        self.assertIsNotNone(datetime.fromisoformat(session["expires_at"]).tzinfo)
         self.call("POST", "/employees/invitations", {}, session["token"], status=403)
         self.call("POST", "/reset", token=admin)
         db.ensure()

@@ -1,15 +1,18 @@
 """Учётные записи, сеансы и одноразовые коды регистрации сотрудников."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import secrets
 import sqlite3
 import time
 from contextlib import closing
 from datetime import UTC, datetime
+from io import BytesIO
 from threading import BoundedSemaphore
 from typing import Annotated, Literal
 
+import segno
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import APIRouter, Depends, Header, Response
@@ -48,6 +51,8 @@ class RegisterBody(AccountBody):
 
 class Session(BaseModel):
     token: str
+    login: str
+    expires_at: str
     role: Literal["admin", "employee"]
     name: str
 
@@ -78,7 +83,7 @@ def create_admin(login: str, name: str, password: str) -> None:
         create_user(con, body, "admin")
 
 
-def new_session(con: sqlite3.Connection, user_id: int, role: str, name: str) -> Session:
+def new_session(con: sqlite3.Connection, user_id: int, role: str, name: str, login: str) -> Session:
     now = int(time.time())
     token = secrets.token_urlsafe(32)
     con.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
@@ -86,7 +91,10 @@ def new_session(con: sqlite3.Connection, user_id: int, role: str, name: str) -> 
         "INSERT INTO sessions(token_hash, user_id, expires_at) VALUES(?, ?, ?)",
         (digest(token), user_id, now + SESSION_SECONDS),
     )
-    return Session(token=token, role=role, name=name)
+    return Session(
+        token=token, role=role, name=name, login=login,
+        expires_at=datetime.fromtimestamp(now + SESSION_SECONDS, UTC).isoformat(),
+    )
 
 
 def session_user(authorization: Authorization = None) -> sqlite3.Row | None:
@@ -127,7 +135,7 @@ def warehouse_admin(user=Depends(session_user)) -> None:
 def login(body: LoginBody, response: Response) -> Session:
     with closing(db.connect()) as con, con:
         row = con.execute(
-            "SELECT id, name, role, password_hash FROM users WHERE login=?",
+            "SELECT id, name, role, login, password_hash FROM users WHERE login=?",
             (body.login.casefold(),),
         ).fetchone()
         try:
@@ -139,7 +147,7 @@ def login(body: LoginBody, response: Response) -> Session:
             raise ApiError(401, "invalid_credentials", "Неверный логин или пароль")
         con.execute("BEGIN IMMEDIATE")
         response.headers["Cache-Control"] = "no-store"
-        return new_session(con, row["id"], row["role"], row["name"])
+        return new_session(con, row["id"], row["role"], row["name"], row["login"])
 
 
 @router.post("/auth/logout")
@@ -172,12 +180,29 @@ def list_employees(response: Response, user=Depends(session_user)) -> EmployeeDi
     return EmployeeDirectory(employees=employees)
 
 
+class EmployeeInvitation(BaseModel):
+    code: str
+    expires_at: str
+    qr_png_base64: str
+
+
+def invitation_qr(code: str) -> str:
+    qr = segno.make_qr(f"smartwh:invite:v1:{code}", mode="byte", error="M", boost_error=False)
+    png = BytesIO()
+    qr.save(png, kind="png", scale=8, border=4, dark="black", light="white")
+    return base64.b64encode(png.getvalue()).decode("ascii")
+
+
 @router.post("/employees/invitations", status_code=201)
-def issue_code(response: Response, user=Depends(session_user)):
+def issue_code(response: Response, user=Depends(session_user)) -> EmployeeInvitation:
     admin = require_admin(user)
     now = int(time.time())
     expires = now + CODE_SECONDS
     code = secrets.token_hex(6).upper()
+    invitation = EmployeeInvitation(
+        code=code, expires_at=datetime.fromtimestamp(expires, UTC).isoformat(),
+        qr_png_base64=invitation_qr(code),
+    )
     with closing(db.connect()) as con, con:
         con.execute("BEGIN IMMEDIATE")
         con.execute("DELETE FROM employee_invitations WHERE expires_at <= ?", (now,))
@@ -186,7 +211,7 @@ def issue_code(response: Response, user=Depends(session_user)):
             (digest(code), admin["id"], expires),
         )
     response.headers["Cache-Control"] = "no-store"
-    return {"code": code, "expires_at": datetime.fromtimestamp(expires, UTC).isoformat()}
+    return invitation
 
 
 @router.post("/auth/register", status_code=201)
@@ -202,4 +227,4 @@ def register(body: RegisterBody, response: Response) -> Session:
             raise ApiError(400, "invalid_code", "Код регистрации недействителен или уже использован")
         user_id = create_user(con, body, "employee")
         response.headers["Cache-Control"] = "no-store"
-        return new_session(con, user_id, "employee", body.name)
+        return new_session(con, user_id, "employee", body.name, body.login.casefold())
