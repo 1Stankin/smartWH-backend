@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 import auth
 import db
 from errors import ApiError
+from inventory import apply_movement, cell_row, now_iso, used_qty
 from addresses import normalize
 from dataset_upload import MAX_DATASET_BYTES, CsvDataset, DatasetSeed, parse_dataset
 
@@ -89,7 +90,7 @@ class TaskIn(BaseModel):
     from_address: str | None = None
     to_address: str | None = None
     sku: str
-    qty: int = Field(gt=0, le=100_000)
+    qty: int = Field(strict=True, gt=0, le=100_000)
 
 
 class ConfirmIn(BaseModel):
@@ -97,7 +98,7 @@ class ConfirmIn(BaseModel):
 
     scanned_code: str | None = None
     scanned_address: str | None = None
-    actual_qty: int | None = Field(default=None, gt=0, le=100_000)
+    actual_qty: int | None = Field(default=None, strict=True, gt=0, le=100_000)
 
 
 class ScanIn(BaseModel):
@@ -122,20 +123,6 @@ class DatasetImportError(BaseModel):
 
 
 # ---------------------------------------------------------------- помощники
-
-
-def now_iso() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def cell_row(con, address: str):
-    address = normalize(address)
-    if not address:
-        raise ApiError(400, "missing_address", "Адрес ячейки не указан")
-    row = con.execute("SELECT * FROM cells WHERE address = ?", (address,)).fetchone()
-    if row is None:
-        raise ApiError(404, "cell_not_found", f"Ячейка {address} не найдена")
-    return row
 
 
 def already_done(task_id: int) -> dict:
@@ -228,13 +215,6 @@ def reserved_by_address(con) -> dict[str, int]:
     return {row["to_address"]: row["total"] for row in rows}
 
 
-def used_qty(con, cell_id: int) -> int:
-    return con.execute(
-        "SELECT COALESCE(SUM(qty), 0) AS total FROM stock WHERE cell_id = ?",
-        (cell_id,),
-    ).fetchone()["total"]
-
-
 def cell_payload(con, address: str) -> dict:
     cell = cell_row(con, address)
     items = products_in_cell(con, cell["id"])
@@ -274,43 +254,6 @@ def all_cell_payloads(con, with_rows: bool = True) -> list[dict]:
         )
         for cell in cells
     ]
-
-
-def add_stock(con, address: str, product_id: int, delta: int) -> None:
-    cell = cell_row(con, address)
-    current = con.execute(
-        "SELECT qty FROM stock WHERE cell_id = ? AND product_id = ?",
-        (cell["id"], product_id),
-    ).fetchone()
-    available = current["qty"] if current else 0
-    new_qty = available + delta
-
-    if new_qty < 0:
-        raise ApiError(
-            409, "insufficient_stock", f"Недостаточно остатка: доступно {available}"
-        )
-
-    capacity = cell["capacity"] or 0
-    if delta > 0 and capacity:
-        free = capacity - used_qty(con, cell["id"])
-        if delta > free:
-            raise ApiError(
-                409,
-                "capacity_exceeded",
-                f"Не хватает места в ячейке {cell['address']}: свободно {max(free, 0)} единиц",
-            )
-
-    if current:
-        con.execute(
-            "UPDATE stock SET qty = ?, updated_at = ? WHERE cell_id = ? AND product_id = ?",
-            (new_qty, now_iso(), cell["id"], product_id),
-        )
-    else:
-        con.execute(
-            """INSERT INTO stock(cell_id, product_id, qty, updated_at)
-               VALUES(?, ?, ?, ?)""",
-            (cell["id"], product_id, new_qty, now_iso()),
-        )
 
 
 def check_capacity(con, address: str, qty: int) -> None:
@@ -818,13 +761,7 @@ def confirm_task(task_id: int, body: ConfirmIn | None = None, user=Depends(auth.
                 f"Фактическое количество больше плана: план {task['qty']}",
             )
 
-        if task["type"] == "place":
-            add_stock(con, task["to_address"], product["id"], qty)
-        elif task["type"] == "pick":
-            add_stock(con, task["from_address"], product["id"], -qty)
-        else:
-            add_stock(con, task["from_address"], product["id"], -qty)
-            add_stock(con, task["to_address"], product["id"], qty)
+        apply_movement(con, task, product["id"], qty)
 
         stamp = now_iso()
         con.execute(
