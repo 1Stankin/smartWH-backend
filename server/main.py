@@ -1,4 +1,4 @@
-"""WMS HIH 2026 — сервер: единое состояние склада для десктопа и телефона.
+"""Smart Warehouse хранит общие данные склада для компьютера и телефона.
 
 Принципы:
 * сервер — единственный источник истины, клиенты только отображают;
@@ -29,9 +29,9 @@ from dataset_upload import MAX_DATASET_BYTES, CsvDataset, DatasetSeed, parse_dat
 VERSION = "1.0.0"
 
 app = FastAPI(
-    title="WMS HIH 2026",
+    title="Smart Warehouse API",
     version=VERSION,
-    description="Прототип WMS с адресным хранением: задания, остатки, журнал.",
+    description="Управление складскими заданиями, остатками по ячейкам и журналом операций.",
 )
 
 # Ответы сжимаются: /state на 15 КБ по сети едет примерно втрое легче.
